@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#191a1d">
+  <title>Phasecut</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 40 32" aria-hidden="true"><path d="M9 3H19L13 13H3ZM2 16H12L5 28H-5ZM23 3H33L25 16H15ZM14 19H24L18 29H8ZM34 13H41L31 29H21L30 15H33Z"/></svg>Phasecut</div>
+  <span class="divider"></span>
+  <button id="project" aria-haspopup="true"><span id="name">Neon Drift</span><i data-i="ChevronDown"></i></button>
+  <div id="menu" hidden>
+    <button id="rename"><i data-i="Pencil"></i>Rename project</button>
+    <button id="demo"><i data-i="RefreshCcw"></i>Load demo</button>
+    <button id="shortcuts"><i data-i="Keyboard"></i>Keyboard shortcuts</button>
+  </div>
+  <div class="grow"></div>
+  <button id="undo" title="Undo (⌘Z)" data-i="Undo2" disabled></button>
+  <button id="redo" title="Redo (⇧⌘Z)" data-i="Redo2" disabled></button>
+  <span class="divider"></span>
+  <button id="import" class="btn"><i data-i="Import"></i>Import</button>
+  <button id="export" class="btn primary"><i data-i="Upload"></i>Export</button>
+  <input type="file" id="file" hidden accept="video/*,.m4v,.mov,.mp4,.webm">
+</header>
+<main>
+  <section id="viewer" aria-label="Video monitor">
+    <div id="stage">
+      <canvas id="screen" width="1280" height="720" aria-label="Video preview"></canvas>
+      <div id="original" hidden>Original</div>
+      <button class="btn" id="empty" hidden><i data-i="FolderOpen"></i>Import video</button>
+    </div>
+    <div class="transport">
+      <div class="clock"><span id="current">00:00:03:06</span><span class="slash">/</span><span id="duration">00:00:12:00</span></div>
+      <div class="group playback">
+        <button id="loop" data-i="Repeat2" title="Loop (L)" aria-pressed="true"></button>
+        <button id="prev" data-i="StepBack" title="Previous frame (←)"></button>
+        <button id="play" data-i="Play" title="Play (Space)"></button>
+        <button id="next" data-i="StepForward" title="Next frame (→)"></button>
+        <button id="sound" data-i="Volume2" title="Mute preview (M)"></button>
+      </div>
+      <div class="group view-tools">
+        <button id="compare" data-i="SquareSplitHorizontal" title="Show original (B)" aria-pressed="false"></button>
+        <span class="divider"></span>
+        <button id="fit" title="Preview scale"><span>Fit</span><i data-i="ChevronDown"></i></button>
+        <div id="scale-menu" hidden></div>
+        <button id="full" data-i="Maximize" title="Expand preview (F)"></button>
+      </div>
+    </div>
+  </section>
+  <aside>
+    <div class="inspector">
+      <div class="heading"><h1>Effects</h1><button id="reset"><i data-i="RotateCcw"></i>Reset all</button></div>
+      <div id="presets"></div>
+      <div id="effects"></div>
+    </div>
+  </aside>
+  <section id="timeline" aria-label="Timeline">
+    <div class="tools">
+      <button id="pointer" title="Selection tool (V)" aria-pressed="true" data-i="MousePointer2"></button>
+      <span class="divider"></span>
+      <button id="split" title="Split at playhead (S)" data-i="Scissors"></button>
+      <button id="duplicate" title="Duplicate clip (⌘D)" data-i="Copy"></button>
+      <button id="delete" title="Delete clip (Backspace)" data-i="Trash2"></button>
+      <div class="grow"></div>
+      <button id="snap" data-i="Magnet" title="Snap to cuts and seconds" aria-pressed="true"></button>
+      <span class="divider"></span>
+      <button id="less" data-i="Minus" title="Zoom out"></button>
+      <input id="zoom" type="range" min="0" max="100" value="0" aria-label="Timeline zoom">
+      <button id="more" data-i="Plus" title="Zoom in"></button>
+      <button id="fitTime" data-i="Scan" title="Fit timeline"></button>
+    </div>
+    <div class="tracks">
+      <div class="gutter">
+        <button id="videoTrack" title="Hide video" data-i="Video"></button>
+        <button id="audioTrack" title="Mute audio track" data-i="AudioLines"></button>
+      </div>
+      <div id="scroll">
+        <div id="track">
+          <div id="ticks"></div>
+          <div id="clips"></div>
+          <div id="head"><span></span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<div id="drop" hidden>Drop video to import</div>
+<div id="toast" hidden role="status"></div>
+<dialog id="modal">
+  <div class="heading"><h1 id="modalTitle"></h1><button id="close" data-i="X" title="Close"></button></div>
+  <div id="content"></div>
+</dialog>
+<script src="icons.js"></script>
+<script src="renderer.js"></script>
+<script src="rate.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
