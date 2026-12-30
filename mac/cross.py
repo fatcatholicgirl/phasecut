@@ -1,11 +1,12 @@
 """Build a universal app from Linux using Zig 0.13 and local link interfaces."""
-import sys,os,shutil,subprocess,struct
+import sys,os,shutil,subprocess,struct,plistlib
 from pathlib import Path
 build=Path('dist')
 app=build/'Phasecut.app'/'Contents'
 for part in ['MacOS','Resources']:
     (app/part).mkdir(parents=True,exist_ok=True)
 shutil.copy2('mac/Info.plist',app)
+minimum=plistlib.loads((app/'Info.plist').read_bytes())['LSMinimumSystemVersion']
 shutil.copy2('mac/Phasecut.icns',app/'Resources')
 shutil.copy2(build/'Phasecut.html',app/'Resources')
 os.environ['ZIG_GLOBAL_CACHE_DIR']=str(build.resolve()/'zigcache')
@@ -36,7 +37,7 @@ libs=[
 parts=[]
 for cpu in ('x86_64','aarch64'):
     part=build/cpu
-    subprocess.run([sys.argv[1],'cc','-target',cpu+'-macos.13.0','-Os','-s','-DCROSS_BUILD','-fobjc-arc','-fblocks',
+    subprocess.run([sys.argv[1],'cc','-target',cpu+'-macos.'+minimum,'-Os','-s','-DCROSS_BUILD','-fobjc-arc','-fblocks',
         'mac/Phasecut.m','-Wl,-headerpad,0x1000','-Ldist',*libs,'-o',str(part)],check=True)
     parts.append(part.read_bytes())
 binary=bytearray(struct.pack('>II',0xcafebabe,2))

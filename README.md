@@ -1,6 +1,6 @@
-# Phasecut 1.2
+# Phasecut 1.2.1
 
-A local single-source video editor for macOS 13 or later. It uses the Mac's WebKit, GPU and media codecs. The app and standalone HTML run without an account, network connection, server or plug-ins. No video leaves the computer.
+A local single-source video editor for macOS Monterey 12.6.5 or later on Intel and Apple silicon. It uses the Mac's WebKit, GPU and media codecs. The app and standalone HTML run without an account, network connection, server or plug-ins. No video leaves the computer.
 
 ## Getting started
 
@@ -48,9 +48,12 @@ Choose a style under **Datamosh** to change the selected layer. Use **Smear leng
 
 ## Build and test
 
+Both build paths read the deployment target from `LSMinimumSystemVersion` in `mac/Info.plist`. The bundle test checks that the executable targets macOS 12.6.5 on both architectures. The included 12-second demo is H.264 Main Profile with AAC audio.
+
 - On macOS with Xcode Command Line Tools and Python 3, run `bash mac/build.command` in the repository. This compiles against the macOS SDK for both Intel and Apple silicon, signs locally and checks the bundle.
 - `python3 pack.py` builds the portable offline editor in `dist/Phasecut.html` using only the Python standard library. During development, serve `web/` over HTTP to load the individual files.
 - A Linux build is possible using Zig 0.13.0. Run `python3 pack.py`, `python3 mac/cross.py /path/to/zig`, then `rcodesign sign dist/Phasecut.app` with apple-codesign 0.29.0. `mac/Cross.h` and the link interfaces in the cross-build script are only used by this path. `python3 tests/bundle.py` checks the two architectures, code page and resource hashes of this ad hoc build. This does not verify Apple trust or test launch on macOS.
 - With Playwright, Chromium, FFmpeg and ffprobe installed, run `CHROMIUM=/path/to/chromium node tests/editor.cjs` after packing. Set `SOFTWARE=1` to exercise the canvas fallback. The tests use a generated short input and write their outputs to `dist/`.
+- With Playwright WebKit installed, run `node tests/webkit.cjs` after building the Mac bundle to exercise its local HTML, demo, import, playback and editing. This test does not cover the native window or recording.
 
 The demo is an original montage of generated stills with a synthesized score. Inter and Lucide licenses are provided in `web/LICENSE-font` and `web/LICENSE-icons` and included in the standalone file.
