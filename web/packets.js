@@ -305,6 +305,6 @@ $('packetTool').onclick=()=>{
   eventChoices();update('start');
 };
 $('codecInfo').onclick=()=>{
-  dialog('Codec licenses','<p>The P-frame worker uses FFmpeg 7.1.3 and x264, compiled with Emscripten 3.1.69. The worker is distributed under GNU GPL version 2 or later, without warranty. Corresponding source and build scripts are in the Phasecut source download.</p><textarea id="notices" readonly rows="12" aria-label="License notices"></textarea>');
-  $('notices').value=$('licenseText')?.textContent||'See codec/COPYING and codec/emscripten-notices.txt';
+  dialog('Codec licenses','<p>Phasecut is GPL-2.0-or-later. The P-frame worker uses FFmpeg 7.1.3 and x264, compiled with Emscripten 3.1.69, and is distributed without warranty. Corresponding source is the Phasecut tree plus the upstream archives fetched by codec/fetch-sources.sh. See LICENSE, NOTICE and codec/README.md.</p><textarea id="notices" readonly rows="12" aria-label="License notices"></textarea>');
+  $('notices').value=$('licenseText')?.textContent||'See LICENSE, codec/COPYING and codec/emscripten-notices.txt';
 };
