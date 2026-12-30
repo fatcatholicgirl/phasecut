@@ -62,11 +62,12 @@ $('packetTool').onclick=()=>{
       donor:clamp(at+2*fps,1,Math.max(1,n-length-1)),resume:true,repeat:1};
   };
   const cursor=clamp(Math.round((clip().start+time-startOf(selected))*fps),1,n-2);
-  const events=packetEdits.get(rawFile)||[makeEvent(cursor,n-cursor)];
+  const saved=packetEdits.get(rawFile)||{events:[makeEvent(cursor,n-cursor)],keepKeys:true,clearEvery:0};
+  const events=saved.events;
   for(const item of events)if(item.repeat==null)item.repeat=1;
-  packetEdits.set(rawFile,events);
+  packetEdits.set(rawFile,saved);
   let e=events[0],run=null,result=null,resultURL,focus=e.start;
-  const options={keepKeys:true,clearEvery:0};
+  const options=saved;
   const fields=[['start','Start'],['length','Duration'],['source','Motion frame'],['radius','Search radius'],['copies','Repeats'],['donor','Jump source'],['jump','Jump length'],['repeat','Repeat event']];
   dialog('P-frame datamosh',`
   <div class="packetGrid">

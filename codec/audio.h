@@ -8,11 +8,24 @@ static SwrContext *swr;
 static AVAudioFifo *fifo;
 static AVRational soundTime;
 static int64_t audioClock = AV_NOPTS_VALUE;
+static int audioCap = 0;
+
+static int keep_audio(AVPacket *p) {
+    if (audioCount == audioCap) {
+        int cap = audioCap ? audioCap * 2 : 1024;
+        AVPacket **grown = av_realloc_array(audio, cap, sizeof(*audio));
+        NEED(grown);
+        audio = grown;
+        audioCap = cap;
+    }
+    audio[audioCount++] = p;
+    return 0;
+}
 
 static int init_audio(void) {
     soundTime = ai->time_base;
-    audio = av_calloc(32768, sizeof(*audio));
-    NEED(audio);
+    audio = NULL;
+    audioCap = 0;
     if (ai->codecpar->codec_id == AV_CODEC_ID_AAC) return 0;
     const AVCodec *reader = avcodec_find_decoder(ai->codecpar->codec_id);
     const AVCodec *aac = avcodec_find_encoder(AV_CODEC_ID_AAC);
@@ -43,8 +56,7 @@ static int push_audio(AVFrame *f) {
         int ret = avcodec_receive_packet(soundEnc, p);
         if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) {av_packet_free(&p); break;}
         CHECK(ret);
-        NEED(audioCount < 32768);
-        audio[audioCount++] = p;
+        CHECK(keep_audio(p));
     }
     return 0;
 }
@@ -88,10 +100,9 @@ static int resample_audio(AVFrame *f) {
 static int read_audio(AVPacket *p) {
     if (!soundEnc) {
         if (!p) return 0;
-        NEED(audioCount < 32768);
-        audio[audioCount] = av_packet_clone(p);
-        NEED(audio[audioCount]);
-        audioCount++;
+        AVPacket *copy = av_packet_clone(p);
+        NEED(copy);
+        CHECK(keep_audio(copy));
         return 0;
     }
     CHECK(avcodec_send_packet(soundDec, p));
