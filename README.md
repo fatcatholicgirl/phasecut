@@ -65,7 +65,7 @@ Choose a style under **Datamosh** to change the selected layer. Use **Smear leng
 
 ## Build and test
 
-The source archive includes the prebuilt offline engine. In a fresh checkout first run `bash codec/build.sh` as described in [the codec build instructions](codec/README.md). Both build paths read the deployment target from `LSMinimumSystemVersion` in `mac/Info.plist`. The bundle test checks that the executable targets macOS 12.6.5 on both architectures and that the editor's instance variables leave room for the inherited Objective-C class pointer. The included 12-second demo is H.264 Main Profile with AAC audio.
+The repository includes the rebuilt offline engine in `dist/packet-engine.js` and `dist/packet-engine.wasm`, the portable `dist/Phasecut.html` and the ad hoc signed universal `dist/Phasecut.app`. After changing `codec/`, rebuild the engine with `bash codec/build.sh` as described in [the codec build instructions](codec/README.md). Both build paths read the deployment target from `LSMinimumSystemVersion` in `mac/Info.plist`. The bundle test checks that the executable targets macOS 12.6.5 on both architectures and that the editor's instance variables leave room for the inherited Objective-C class pointer. The included 12-second demo is H.264 Main Profile with AAC audio.
 
 - On macOS with Xcode Command Line Tools and Python 3, run `bash mac/build.command` in the repository. This compiles against the macOS SDK for both Intel and Apple silicon, signs locally and checks the bundle.
 - `python3 pack.py` builds the portable offline editor in `dist/Phasecut.html` using only the Python standard library. During development, serve the repository root locally and open `/web/` to load the individual files and the engine in `dist/`.
