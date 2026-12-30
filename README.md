@@ -1,4 +1,4 @@
-# Phasecut 1.3.0
+# Phasecut 1.4.0
 
 A local single-source video editor for macOS Monterey 12.6.5 or later on Intel and Apple silicon. It uses the Mac's WebKit, GPU and media codecs. The app and standalone HTML run without an account, network connection, server or plug-ins. No video leaves the computer.
 
@@ -20,11 +20,12 @@ Choose **Crop** above the timeline. Pick an aspect ratio such as 9:16, 4:5, 1:1 
 
 Open **P-frame mosh** above the timeline after importing a clip. This processes the entire original source with the project crop, before any timeline cuts, live smears, CRT or pixelation. Start refers to the source playhead. The source is never overwritten.
 
-1. Set **Start** and **Duration** in frames. The time readout shows the affected interval. The first frame is reserved for a complete image. The effect clears at the next recovery keyframe.
-2. With **Bloom**, set **Motion frame** and **Repeats**. Automatic selection searches for the strongest motion within the search radius. Disable it to use exactly the chosen P-frame. The decoder applies the same compressed motion repeatedly.
+1. Set **Start** and **Duration** in frames. The time readout shows the affected interval. The first frame is reserved for a complete image. With **Keep recovery frames** on, the effect clears at the next recovery keyframe. **Repeat event** runs the same event several laps; with recovery frames kept, each lap starts on a clean frame.
+2. With **Glide (Bloom)**, set **Motion frame** and **Repeats**. Automatic selection searches for the strongest motion within the search radius. Disable it to use exactly the chosen P-frame. The decoder decodes that compressed packet repeatedly, so the picture glides.
 3. With **Jump melt**, move **Jump source** to borrow motion from another moment. Adjust **Jump length**. The donor skips recovery keyframes. Shorten the length or move the source earlier if the range extends beyond the video.
-4. Choose **Bloom → Jump** or **Jump → Bloom** to combine them. The latter can continue the donor sequence after the bloom. Use **+ Event** to add more regions. Click a colored range to edit it. Leave a recovery frame between regions.
-5. The monitor scrubs the source while adjusting settings. **Render mosh** rebuilds the actual MP4. Choose a small draft size for a quick test. For full quality, reselect the desired size and render again. **Save MP4** writes that render. **Use in editor** opens it as a new source for timeline edits and additional effects. Save current work first.
+4. Choose **Bloom → Jump** or **Jump → Bloom** to combine them. The latter can continue the donor sequence after the bloom. **Break** holds the last decoded picture and feeds nothing to the decoder; when playback resumes, the following P-frames reference frames that were never decoded, so the picture breaks. **Glide → Break** glides for the Repeats count, then holds the rest of the event. **Keyframe repeat** decodes a clean recovery frame over and over. Use **+ Event** to add more regions. Click a colored range to edit it. Leave a recovery frame between regions.
+5. Turn **Keep recovery frames** off to let the distortion run past every event on one continuous decode chain. **Clean every** inserts a complete recovery frame at that cadence outside the events. Break events never recover.
+6. The monitor scrubs the source while adjusting settings. **Render mosh** rebuilds the actual MP4. Choose a small draft size for a quick test. For full quality, reselect the desired size and render again. **Save MP4** writes that render. **Use in editor** opens it as a new source for timeline edits and additional effects. Save current work first.
 
 Processing runs offline. The P-frame renderer accepts short sources with up to 7,200 frames, up to 1,920 pixels on the output long edge and up to 256 MiB of compressed intermediate video. Codec support depends on both WebKit and the bundled decoder. H.264 MP4 with AAC is a good default. Compatible AAC is copied. Other supported soundtracks are converted to AAC. Fractional and variable frame rates use the editor's rounded constant frame grid. The P-frame renderer uses more CPU than the live effects and can take longer than playback. Source files and output can use significant memory on older Macs.
 
@@ -64,7 +65,7 @@ Choose a style under **Datamosh** to change the selected layer. Use **Smear leng
 
 ## Build and test
 
-The source archive includes the prebuilt offline engine. In a fresh checkout first run `bash codec/build.sh` as described in [the codec build instructions](codec/README.md). Both build paths read the deployment target from `LSMinimumSystemVersion` in `mac/Info.plist`. The bundle test checks that the executable targets macOS 12.6.5 on both architectures and that the editor's instance variables leave room for the inherited Objective-C class pointer. The included 12-second demo is H.264 Main Profile with AAC audio.
+The repository includes the rebuilt offline engine in `dist/packet-engine.js` and `dist/packet-engine.wasm`, the portable `dist/Phasecut.html` and the ad hoc signed universal `dist/Phasecut.app`. After changing `codec/`, rebuild the engine with `bash codec/build.sh` as described in [the codec build instructions](codec/README.md). Both build paths read the deployment target from `LSMinimumSystemVersion` in `mac/Info.plist`. The bundle test checks that the executable targets macOS 12.6.5 on both architectures and that the editor's instance variables leave room for the inherited Objective-C class pointer. The included 12-second demo is H.264 Main Profile with AAC audio.
 
 - On macOS with Xcode Command Line Tools and Python 3, run `bash mac/build.command` in the repository. This compiles against the macOS SDK for both Intel and Apple silicon, signs locally and checks the bundle.
 - `python3 pack.py` builds the portable offline editor in `dist/Phasecut.html` using only the Python standard library. During development, serve the repository root locally and open `/web/` to load the individual files and the engine in `dist/`.

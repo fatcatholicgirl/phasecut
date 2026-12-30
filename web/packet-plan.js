@@ -1,5 +1,7 @@
 /* Plan in zero-based frame indices. Keep a pristine source map for every donor. */
 const packetSpeeds=['ultrafast','superfast','veryfast','faster','fast','medium','slow','slower','veryslow'];
+// A held output slot: the decoder receives nothing and repeats its last picture.
+const PACKET_HOLD=-1;
 function packetRate(value){
   if(typeof value==='string'&&/^\d+\/\d+$/.test(value)){
     const [a,b]=value.split('/').map(Number);value=a/b;
@@ -23,55 +25,99 @@ function packetPlan(doc,n,scores){
   check(Number.isInteger(quant)&&quant>=1&&quant<=31,'MPEG-4 quality must be 1–31.');
   check(Number.isInteger(intra)&&intra>=0&&intra<=1073741823,'Invalid intra penalty.');
   check(Number.isInteger(crf)&&crf>=0&&crf<=51&&speed>=0,'Invalid H.264 export settings.');
+  const keepKeys=doc.keepKeys!==false,clearEvery=doc.clearEvery??0;
+  check(Number.isInteger(clearEvery)&&clearEvery>=0&&clearEvery<=7200,'Clean-frame cadence must be a whole number of frames.');
+  const windows=doc.events.map((e,i)=>{
+    const verify=(ok,msg)=>check(ok,'Event '+(i+1)+' · '+msg);
+    const parts=e.type==='sequence'?e.segments:[e];
+    verify(Array.isArray(parts)&&parts.length&&parts.length<=128,'Add one or more segments.');
+    const repeat=e.repeat??1;
+    verify(Number.isInteger(repeat)&&repeat>=1&&repeat<=64,'Check the repeat count.');
+    const start=frameAt(e.start,fps),cycle=frameAt(e.end,fps)-start,end=start+cycle*repeat;
+    verify(start>0&&cycle>0&&end<=n,'The event must start after frame 0 and end within the source.');
+    return {start,cycle,end,repeat,i,parts};
+  }).sort((a,b)=>a.start-b.start);
   key[0]=1;
   for(const t of doc.keyframes||[]){
     const i=frameAt(t,fps);check(i<=n,'A recovery keyframe falls past the source.');if(i<n)key[i]=1;
   }
-  const windows=doc.events.map((e,i)=>{
-    const start=frameAt(e.start,fps),end=frameAt(e.end,fps);
-    check(start>0&&end>start&&end<=n,'Event '+(i+1)+' must start after frame 0 and end within the source.');
-    if(end<n)key[end]=1;
-    return {start,end,i,e};
-  }).sort((a,b)=>a.start-b.start);
   let prev=-1;
-  for(const {start,end,i,e} of windows){
+  for(const {start,end,i} of windows){
+    check(start>=prev,'Event '+(i+1)+' · Overlaps another event.');prev=end;
+  }
+  // Recovery frames of the private stream: frame 0, the end of an event and
+  // each repeat boundary, the start of a keyframe-repeat event, and the
+  // optional clean-frame cadence outside events. A Break (hold) never resets,
+  // and keepKeys:false keeps every effect on one dirty decode chain.
+  const reserved=new Uint8Array(n); // slots that intentionally show a clean picture
+  for(const {start,cycle,repeat,parts} of windows){
+    const recovers=parts[parts.length-1].type!=='hold';
+    if(parts[0].type==='key'){key[start]=1;reserved[start]=1}
+    if(recovers&&keepKeys){
+      for(let k=1;k<repeat;k++){key[start+k*cycle]=1;reserved[start+k*cycle]=1}
+      if(start+cycle*repeat<n)key[start+cycle*repeat]=1;
+    }
+  }
+  if(clearEvery>0)for(let i=clearEvery;i<n;i+=clearEvery)
+    if(!windows.some(w=>i>=w.start&&i<w.end))key[i]=1;
+  for(const {start,end,i} of windows){
     const verify=(ok,msg)=>check(ok,'Event '+(i+1)+' · '+msg);
-    verify(start>=prev,'Overlaps another event.');prev=end;
-    for(let j=start;j<end;j++)verify(!key[j],'Recovery keyframe '+j+' falls inside the effect.');
-    const parts=e.type==='sequence'?e.segments:[e];
-    verify(Array.isArray(parts)&&parts.length&&parts.length<=128,'Add one or more segments.');
-    let at=start;
-    parts.forEach((part,j)=>{
-      const len=part.count??(j===parts.length-1?end-at:0);
-      verify(Number.isInteger(len)&&len>0&&at+len<=end,'Check the segment lengths. Only the last count can be blank.');
-      if(part.type==='bloom'){
-        verify(!(part.source_frame!=null&&part.auto!=null),'Choose either automatic motion or a frame.');
-        let source=part.source_frame;
-        if(source==null){
-          const c=frameAt(part.auto?.center??at/fps,fps),r=frameAt(part.auto?.radius??.35,fps);
-          let best=-1;
-          for(let k=Math.max(1,c-r);k<=Math.min(n-1,c+r);k++){
-            if(!key[k]&&(scores?.[k]??0)>best){best=scores?.[k]??0;source=k}
+    for(let j=start;j<end;j++)verify(reserved[j]||!key[j],'Recovery keyframe '+j+' falls inside the effect.');
+  }
+  for(const {start,cycle,end,repeat,i,parts} of windows){
+    const verify=(ok,msg)=>check(ok,'Event '+(i+1)+' · '+msg);
+    for(let c=0;c<repeat;c++){
+      const from=start+c*cycle,to=from+cycle;
+      let at=reserved[from]?from+1:from;
+      parts.forEach((part,j)=>{
+        const remaining=to-at;
+        if(remaining<=0)return;
+        let len=part.count??(j===parts.length-1?remaining:0);
+        verify(Number.isInteger(len)&&len>0,'Check the segment lengths. Only the last count can be blank.');
+        if(len>remaining){
+          verify(j===parts.length-1,'Check the segment lengths. Only the last segment can be clipped.');
+          len=remaining;
+        }
+        if(part.type==='bloom'){
+          verify(!(part.source_frame!=null&&part.auto!=null),'Choose either automatic motion or a frame.');
+          let source=part.source_frame;
+          if(source==null){
+            const c0=frameAt(part.auto?.center??at/fps,fps),r=frameAt(part.auto?.radius??.35,fps);
+            let best=-1;
+            for(let k=Math.max(1,c0-r);k<=Math.min(n-1,c0+r);k++){
+              if(!key[k]&&(scores?.[k]??0)>best){best=scores?.[k]??0;source=k}
+            }
+            verify(best>=0,'No P-frame in the motion search window.');
           }
-          verify(best>=0,'No P-frame in the motion search window.');
-        }
-        verify(!key[index(source,'Bloom frame')],'A bloom needs a P-frame, not a recovery frame.');
-        map.fill(source,at,at+len);
-      }else if(part.type==='melt'){
-        verify((part.donor!=null)!==(part.donor_frame!=null),'Choose one donor time or frame.');
-        verify(part.skip_keyframes==null||typeof part.skip_keyframes==='boolean','Invalid skip keyframes option.');
-        let k=index(part.donor_frame??frameAt(part.donor,fps),'Donor');
-        for(let pos=at;pos<at+len;pos++){
-          if(part.skip_keyframes)while(k<n&&key[k])k++;
-          verify(k<n,'Donor runs past the source.');
-          verify(!key[k],'Donor crosses keyframe '+k+'. Enable Skip I-frames or move the donor.');
-          map[pos]=k++;
-        }
-      }else verify(false,'Choose Bloom or Jump melt.');
-      report.push({type:part.type,start:at,length:len,source:map[at]});
-      at+=len;
-    });
+          verify(!key[index(source,'Bloom frame')],'A bloom needs a P-frame, not a recovery frame.');
+          map.fill(source,at,at+len);
+        }else if(part.type==='melt'){
+          verify((part.donor!=null)!==(part.donor_frame!=null),'Choose one donor time or frame.');
+          verify(part.skip_keyframes==null||typeof part.skip_keyframes==='boolean','Invalid skip keyframes option.');
+          let k=index(part.donor_frame??frameAt(part.donor,fps),'Donor');
+          for(let pos=at;pos<at+len;pos++){
+            if(part.skip_keyframes)while(k<n&&key[k])k++;
+            verify(k<n,'Donor runs past the source.');
+            verify(!key[k],'Donor crosses keyframe '+k+'. Move the donor or shorten the jump.');
+            map[pos]=k++;
+          }
+        }else if(part.type==='hold'){
+          // Break: no decoder input. The following mapped packets reference
+          // frames that were skipped, so the resume smears the last picture.
+          verify(at>0,'Hold needs a decoded picture before it.');
+          map.fill(PACKET_HOLD,at,at+len);
+        }else if(part.type==='key'){
+          // Keyframe repeat: decode a recovery frame again and again.
+          const k=index(part.frame??at,'Key frame');
+          verify(key[k]===1,'Keyframe repeat needs a recovery frame.');
+          map.fill(k,at,at+len);
+        }else verify(false,'Choose Glide, Jump melt, Break or Keyframe repeat.');
+        report.push({type:part.type,start:at,length:len,source:map[at]});
+        at+=len;
+      });
+      verify(at<=to,'The segments run past the event.');
+    }
   }
   return {key,map,report,quant,intra,crf,speed};
 }
-if(typeof module==='object')module.exports={packetPlan,frameAt};
+if(typeof module==='object')module.exports={packetPlan,frameAt,PACKET_HOLD};

@@ -1,2 +1,6 @@
-dist/
+dist/*
+!dist/Phasecut.app
+!dist/Phasecut.html
+!dist/packet-engine.js
+!dist/packet-engine.wasm
 .DS_Store
