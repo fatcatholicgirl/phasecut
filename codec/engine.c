@@ -13,6 +13,7 @@
 #include <libswscale/swscale.h>
 
 #define LIMIT 7200
+#define HOLD (-1)
 #define CHECK(x) do { int err_ = (x); if (err_ < 0) { fprintf(stderr, "%s: %s\n", #x, av_err2str(err_)); return -1; } } while (0)
 #define NEED(x) do { if (!(x)) { fprintf(stderr, "Failed: %s\n", #x); return -1; } } while (0)
 EM_JS(void, progress, (int pass, int done, int total), {
@@ -289,36 +290,55 @@ EMSCRIPTEN_KEEPALIVE int bake(const int *map, int out_crf, int preset) {
     av_dict_set(&opts, "movflags", "+faststart", 0);
     CHECK(avformat_write_header(dst, &opts));
     av_dict_free(&opts);
-    AVFrame *f = av_frame_alloc();
+    AVFrame *f = av_frame_alloc(), *held = av_frame_alloc();
     AVPacket *p = av_packet_alloc();
-    NEED(f && p);
-    int decoded = 0;
+    NEED(f && held && p);
+    int decoded = 0, holds = 0;
     for (int i = 0; i <= frames; i++) {
         if (i < frames) {
             int donor = map[i];
-            NEED(donor >= 0 && donor < frames);
-            if (i != donor) NEED(!((packets[i]->flags | packets[donor]->flags) & AV_PKT_FLAG_KEY));
-            // Keep the compressed payload intact. Only assign the destination
-            // timestamps. Reusing this decoder keeps the wrong reference live.
-            CHECK(av_packet_ref(p, packets[donor]));
-            p->pts = p->dts = i;
-            CHECK(avcodec_send_packet(dec, p));
-            av_packet_unref(p);
+            if (donor == HOLD) {
+                // Break: feed nothing. The last decoded picture is repeated and
+                // the next mapped packet keeps referencing frames never decoded.
+                holds++;
+            } else {
+                NEED(donor >= 0 && donor < frames);
+                // A donor that overwrites its own slot must not hide a keyframe,
+                // unless the donor itself is a deliberate keyframe repeat.
+                if (i != donor && !(packets[donor]->flags & AV_PKT_FLAG_KEY))
+                    NEED(!(packets[i]->flags & AV_PKT_FLAG_KEY));
+                // Keep the compressed payload intact. Only assign the destination
+                // timestamps. Reusing this decoder keeps the wrong reference live.
+                CHECK(av_packet_ref(p, packets[donor]));
+                p->pts = p->dts = i;
+                CHECK(avcodec_send_packet(dec, p));
+                av_packet_unref(p);
+            }
         } else CHECK(avcodec_send_packet(dec, NULL));
         for (;;) {
             int r = avcodec_receive_frame(dec, f);
             if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) break;
             CHECK(r);
-            f->pts = decoded++;
+            f->pts = written;
             f->pict_type = AV_PICTURE_TYPE_NONE;
             f->flags &= ~AV_FRAME_FLAG_KEY;
             CHECK(mux_video(f));
+            av_frame_unref(held);
+            CHECK(av_frame_ref(held, f));
+            decoded++;
             av_frame_unref(f);
+        }
+        if (i < frames && map[i] == HOLD) {
+            NEED(held->data[0]);
+            held->pts = written;
+            held->pict_type = AV_PICTURE_TYPE_NONE;
+            held->flags &= ~AV_FRAME_FLAG_KEY;
+            CHECK(mux_video(held));
         }
         if (!(i%8)) progress(2, i, frames);
     }
     CHECK(mux_video(NULL));
-    NEED(decoded == frames && written == frames);
+    NEED(decoded + holds == frames && written == frames);
     CHECK(av_write_trailer(dst));
     CHECK(avio_closep(&dst->pb));
     return written;

@@ -2,22 +2,29 @@
 // Each source owns a set of frame ranges. Sliders are stored in frame units,
 // so reopening the panel never changes the selected donor by a rounding step.
 const packetEdits=new WeakMap();
-const packetModes=['Bloom','Jump melt','Bloom → Jump','Jump → Bloom'];
-function editDocument(events,fps){
-  const doc={fps,events:[],quality:3,intra_penalty:10000,export:{preset:'superfast',crf:18}};
+const packetModes=['Glide (Bloom)','Jump melt','Bloom → Jump','Jump → Bloom','Break','Glide → Break','Keyframe repeat'];
+function editDocument(events,fps,options={}){
+  const doc={fps,events:[],quality:3,intra_penalty:10000,
+    keepKeys:options.keepKeys!==false,clearEvery:Math.max(0,Math.round(options.clearEvery||0)),
+    export:{preset:'superfast',crf:18}};
   for(const e of events){
     const bloom={type:'bloom',count:e.copies};
     if(e.auto)bloom.auto={center:e.source/fps,radius:e.radius/fps};
     else bloom.source_frame=e.source;
     const jump={type:'melt',donor_frame:e.donor,count:e.jump,skip_keyframes:true};
-    const segments=e.mode===0?[bloom]:e.mode===1?[jump]:e.mode===2?[bloom,jump]:[jump,bloom];
+    const segments=e.mode===0?[bloom]:e.mode===1?[jump]:e.mode===2?[bloom,jump]:e.mode===3?[jump,bloom]:
+      e.mode===4?[{type:'hold',count:e.length}]:
+      e.mode===5?[bloom,{type:'hold',count:Math.max(1,e.length-e.copies)}]:
+      [{type:'key',frame:e.start,count:e.length}];
     if(e.mode===3&&e.resume&&e.jump+e.copies<e.length){
       let from=e.donor,used=0;
-      const keys=new Set(events.map(x=>x.start+x.length));
+      const keys=new Set(events.map(x=>x.start+x.length*(x.repeat||1)));
       while(used<e.jump){if(!keys.has(from))used++;from++}
       segments.push({type:'melt',donor_frame:from,skip_keyframes:true});
     }
-    doc.events.push({start:e.start/fps,end:(e.start+e.length)/fps,type:'sequence',segments});
+    const event={start:e.start/fps,end:(e.start+e.length)/fps,type:'sequence',segments};
+    if((e.repeat||1)>1)event.repeat=e.repeat;
+    doc.events.push(event);
   }
   return doc;
 }
@@ -52,13 +59,15 @@ $('packetTool').onclick=()=>{
     const length=Math.min(space,Math.max(2,Math.min(fps,Math.floor(n/2))));
     return {mode:0,start:at,length,source:at,auto:true,radius:Math.max(1,Math.round(fps*.35)),
       copies:Math.min(length,Math.max(1,Math.round(fps/4))),jump:length,
-      donor:clamp(at+2*fps,1,Math.max(1,n-length-1)),resume:true};
+      donor:clamp(at+2*fps,1,Math.max(1,n-length-1)),resume:true,repeat:1};
   };
   const cursor=clamp(Math.round((clip().start+time-startOf(selected))*fps),1,n-2);
   const events=packetEdits.get(rawFile)||[makeEvent(cursor,n-cursor)];
+  for(const item of events)if(item.repeat==null)item.repeat=1;
   packetEdits.set(rawFile,events);
   let e=events[0],run=null,result=null,resultURL,focus=e.start;
-  const fields=[['start','Start'],['length','Duration'],['source','Motion frame'],['radius','Search radius'],['copies','Repeats'],['donor','Jump source'],['jump','Jump length']];
+  const options={keepKeys:true,clearEvery:0};
+  const fields=[['start','Start'],['length','Duration'],['source','Motion frame'],['radius','Search radius'],['copies','Repeats'],['donor','Jump source'],['jump','Jump length'],['repeat','Repeat event']];
   dialog('P-frame datamosh',`
   <div class="packetGrid">
     <div class="packetLeft">
@@ -75,6 +84,8 @@ $('packetTool').onclick=()=>{
       ${fields.map(([k,label])=>`<div id="row-${k}" class="packetRow"><label for="p-${k}">${label}</label><input type="range" id="p-${k}" step="1"><input type="number" id="num-${k}" step="1" aria-label="${label} in frames"></div>`).join('')}
       <label class="packetCheck" id="autoRow"><input type="checkbox" id="autoMotion">Pick strongest motion near frame</label>
       <label class="packetCheck" id="resumeRow"><input type="checkbox" id="resumeJump">Continue the jump after Bloom</label>
+      <label class="packetCheck" id="keepRow"><input type="checkbox" id="keepRecovery" checked>Keep recovery frames</label>
+      <div id="row-clearEvery" class="packetRow"><label for="p-clearEvery">Clean every</label><input type="range" id="p-clearEvery" min="0" max="${n}" step="1" value="0" aria-label="Clean frame every N frames"><input type="number" id="num-clearEvery" min="0" max="${n}" step="1" value="0" aria-label="Clean frame cadence in frames"></div>
       <p id="effectHelp"></p>
     </div>
   </div>
@@ -136,11 +147,12 @@ $('packetTool').onclick=()=>{
   }
   function update(key){
     discard();
-    const hasBloom=e.mode!==1,hasJump=e.mode!==0,mix=hasBloom&&hasJump,min=mix?2:1;
+    const hasBloom=[0,2,3,5].includes(e.mode),hasJump=[1,2,3].includes(e.mode);
+    const mix=hasBloom&&hasJump,min=[2,3,5].includes(e.mode)?2:1;
     const prev=events[events.indexOf(e)-1],next=events[events.indexOf(e)+1];
-    const lower=prev?prev.start+prev.length+1:1,upper=next?next.start-1:n;
+    const lower=prev?prev.start+prev.length*(prev.repeat||1)+1:1,upper=next?next.start-1:n;
     if(upper-lower<min){e.mode=0;update('start');return}
-    for(const opt of $('packetMode').options)opt.disabled=+opt.value>=2&&upper-lower<2;
+    for(const opt of $('packetMode').options)opt.disabled=[2,3,5].includes(+opt.value)&&upper-lower<2;
     function range(k,lo,hi,show=true){
       hi=Math.max(hi,lo);
       e[k]=clamp(Math.round(e[k]),lo,hi);
@@ -150,24 +162,36 @@ $('packetTool').onclick=()=>{
         if(prefix==='p-'){if(hi>lo)paintRange(el);else el.style.setProperty('--value','100%')}
       }
     }
-    range('start',lower,Math.max(lower,upper-Math.max(e.length,min)));
-    range('length',min,upper-e.start);
+    range('repeat',1,Math.max(1,Math.floor((upper-e.start)/e.length)));
+    range('start',lower,Math.max(lower,upper-Math.max(e.length*e.repeat,min)));
+    range('length',min,Math.max(min,Math.floor((upper-e.start)/e.repeat)));
     range('source',1,n-1,hasBloom);
     range('radius',0,Math.min(n-1,fps*3),hasBloom&&e.auto);
-    range('copies',1,e.length-(mix?1:0),hasBloom);
-    range('jump',1,e.length-(mix?e.copies:0),hasJump);
+    range('copies',1,Math.max(1,e.length-(mix||e.mode===5?1:0)),hasBloom);
+    range('jump',1,Math.max(1,e.length-(mix?e.copies:0)),hasJump);
     range('donor',1,n-1,hasJump);
-    $('packetMode').value=e.mode;$('autoMotion').checked=e.auto;
+    $('packetMode').value=e.mode;$('autoMotion').checked=e.auto;$('keepRecovery').checked=options.keepKeys;
+    for(const prefix of ['p-','num-']){
+      const el=$(prefix+'clearEvery');el.value=options.clearEvery;
+      if(prefix==='p-'){if(options.clearEvery>0)paintRange(el);else el.style.setProperty('--value','0%')}
+    }
     $('autoRow').hidden=!hasBloom;$('resumeRow').hidden=e.mode!==3;$('resumeJump').checked=e.resume;
-    const end=e.start+e.length;
-    $('eventSummary').textContent=(e.start/fps).toFixed(2)+' – '+(end/fps).toFixed(2)+' s  ·  '+(end===n?'Ends with video':'Reset at frame '+end);
-    $('effectHelp').textContent=['Repeat one P-frame. The following frames carry the distortion until the reset.',
+    const end=e.start+e.length*e.repeat;
+    const recovers=options.keepKeys&&e.mode!==4&&e.mode!==5;
+    $('eventSummary').textContent=(e.start/fps).toFixed(2)+' – '+(end/fps).toFixed(2)+' s'
+      +(e.repeat>1?'  ·  '+e.repeat+' laps':'')
+      +'  ·  '+(end===n?'Ends with video':recovers?'Reset at frame '+end:options.keepKeys?'Holds into frame '+end:'Frame '+end+' decodes without a reset');
+    $('effectHelp').textContent=[
+      'Repeat one P-frame so the decoder reapplies its motion. The picture glides until the reset.',
       'Borrow a run of motion from another moment. Donor keyframes are skipped.',
-      'Repeat one P-frame, then switch to motion from the jump source.',
-      'Borrow motion, repeat a P-frame, then optionally resume the borrowed motion.'][e.mode];
-    $('zones').innerHTML=events.map((v,i)=>'<button class="'+(v===e?'active':'')+'" aria-label="Select event '+(i+1)+'" data-event="'+i+'" style="left:'+100*v.start/n+'%;width:'+100*v.length/n+'%"></button>').join('');
+      'Glide, then switch to motion from the jump source.',
+      'Borrow motion, glide, then optionally resume the borrowed motion.',
+      'Hold the last picture and feed nothing to the decoder. The resumed frames reference frames that were never decoded, so the picture breaks.',
+      'Glide first, then hold. The held frames leave the restart with a missing reference.',
+      'Repeat a clean recovery frame. Turn Keep recovery frames off to carry the picture into the following frames.'][e.mode];
+    $('zones').innerHTML=events.map((v,i)=>'<button class="'+(v===e?'active':'')+'" aria-label="Select event '+(i+1)+'" data-event="'+i+'" style="left:'+100*v.start/n+'%;width:'+100*v.length*(v.repeat||1)/n+'%"></button>').join('');
     scrub(({source:e.source,radius:e.source,donor:e.donor,jump:e.donor+e.jump-1,length:end-1,copies:e.source})[key]??e.start);
-    try{packetPlan(editDocument(events,fps),n);$('runPacket').disabled=false}
+    try{packetPlan(editDocument(events,fps,options),n);$('runPacket').disabled=false}
     catch(err){status(err.message,true);$('runPacket').disabled=true}
   }
   for(const [k] of fields){
@@ -179,6 +203,11 @@ $('packetTool').onclick=()=>{
   $('packetMode').onchange=ev=>{e.mode=+ev.target.value;update('start')};
   $('autoMotion').onchange=ev=>{e.auto=ev.target.checked;update('source')};
   $('resumeJump').onchange=ev=>{e.resume=ev.target.checked;update('donor')};
+  $('keepRecovery').onchange=ev=>{options.keepKeys=ev.target.checked;update('start')};
+  const setClear=val=>{options.clearEvery=clamp(Math.round(+val||0),0,n);update('start')};
+  $('p-clearEvery').oninput=ev=>setClear(ev.target.value);
+  $('num-clearEvery').onchange=ev=>setClear(ev.target.value);
+  $('num-clearEvery').onkeydown=ev=>{if(ev.key==='Enter')ev.target.blur()};
   $('jog').oninput=ev=>scrub(+ev.target.value);
   $('chooseEvent').onchange=ev=>{e=events[+ev.target.value];update('start')};
   $('packetStrip').onclick=ev=>{
@@ -187,7 +216,7 @@ $('packetTool').onclick=()=>{
   };
   $('addEvent').onclick=()=>{
     const gaps=[];let pos=1;
-    for(const zone of events){gaps.push([pos,zone.start-1]);pos=zone.start+zone.length+1}
+    for(const zone of events){gaps.push([pos,zone.start-1]);pos=zone.start+zone.length*(zone.repeat||1)+1}
     gaps.push([pos,n]);
     const gap=gaps.find(([a,b])=>a<=focus&&focus<b-1)||gaps.sort((a,b)=>b[1]-b[0]-a[1]+a[0])[0];
     if(gap[1]-gap[0]<2||events.length>=128)return status('Shorten an existing event to make room.',true);
@@ -216,7 +245,7 @@ $('packetTool').onclick=()=>{
   $('runPacket').onclick=async()=>{
     if(run)return;
     const token=run={};
-    const [w,h]=resolutions[+$('packetSize').value],doc=editDocument(events,fps);
+    const [w,h]=resolutions[+$('packetSize').value],doc=editDocument(events,fps,options);
     const bar=$('packetProgress');
     bar.value=0;bar.hidden=$('cancelPacket').hidden=false;
     $('runPacket').hidden=true;
@@ -250,7 +279,8 @@ $('packetTool').onclick=()=>{
         $('frameLabel').textContent=n+' frames · '+fps+' fps';
         player.onloadedmetadata=()=>{player.currentTime=Math.max(0,e.start/fps-.35)};
         const picks=d.report.filter(x=>x.type==='bloom').map(x=>x.source);
-        status('MP4 ready'+(picks.length?' · Bloom frames '+picks.join(', '):'')+'. Adjust any setting to render again.');
+        const holds=d.report.filter(x=>x.type==='hold').reduce((s,x)=>s+x.length,0);
+        status('MP4 ready'+(picks.length?' · Bloom frames '+picks.join(', '):'')+(holds?' · '+holds+' held frames':'')+'. Adjust any setting to render again.');
       };
       // WebKit file pages can fail synchronous Blob reads from a blob worker.
       // Transfer ownership of a single buffer on this path to avoid a second copy.
