@@ -62,11 +62,12 @@ $('packetTool').onclick=()=>{
       donor:clamp(at+2*fps,1,Math.max(1,n-length-1)),resume:true,repeat:1};
   };
   const cursor=clamp(Math.round((clip().start+time-startOf(selected))*fps),1,n-2);
-  const events=packetEdits.get(rawFile)||[makeEvent(cursor,n-cursor)];
+  const saved=packetEdits.get(rawFile)||{events:[makeEvent(cursor,n-cursor)],keepKeys:true,clearEvery:0};
+  const events=saved.events;
   for(const item of events)if(item.repeat==null)item.repeat=1;
-  packetEdits.set(rawFile,events);
+  packetEdits.set(rawFile,saved);
   let e=events[0],run=null,result=null,resultURL,focus=e.start;
-  const options={keepKeys:true,clearEvery:0};
+  const options=saved;
   const fields=[['start','Start'],['length','Duration'],['source','Motion frame'],['radius','Search radius'],['copies','Repeats'],['donor','Jump source'],['jump','Jump length'],['repeat','Repeat event']];
   dialog('P-frame datamosh',`
   <div class="packetGrid">
@@ -195,16 +196,16 @@ $('packetTool').onclick=()=>{
     catch(err){status(err.message,true);$('runPacket').disabled=true}
   }
   for(const [k] of fields){
-    const set=val=>{e[k]=Number(val);update(k)};
+    const set=val=>{e[k]=Number(val);dirty=true;update(k)};
     $('p-'+k).oninput=ev=>set(ev.target.value);
     $('num-'+k).onchange=ev=>set(ev.target.value);
     $('num-'+k).onkeydown=ev=>{if(ev.key==='Enter')ev.target.blur()};
   }
-  $('packetMode').onchange=ev=>{e.mode=+ev.target.value;update('start')};
-  $('autoMotion').onchange=ev=>{e.auto=ev.target.checked;update('source')};
-  $('resumeJump').onchange=ev=>{e.resume=ev.target.checked;update('donor')};
-  $('keepRecovery').onchange=ev=>{options.keepKeys=ev.target.checked;update('start')};
-  const setClear=val=>{options.clearEvery=clamp(Math.round(+val||0),0,n);update('start')};
+  $('packetMode').onchange=ev=>{e.mode=+ev.target.value;dirty=true;update('start')};
+  $('autoMotion').onchange=ev=>{e.auto=ev.target.checked;dirty=true;update('source')};
+  $('resumeJump').onchange=ev=>{e.resume=ev.target.checked;dirty=true;update('donor')};
+  $('keepRecovery').onchange=ev=>{options.keepKeys=ev.target.checked;dirty=true;update('start')};
+  const setClear=val=>{options.clearEvery=clamp(Math.round(+val||0),0,n);dirty=true;update('start')};
   $('p-clearEvery').oninput=ev=>setClear(ev.target.value);
   $('num-clearEvery').onchange=ev=>setClear(ev.target.value);
   $('num-clearEvery').onkeydown=ev=>{if(ev.key==='Enter')ev.target.blur()};
@@ -222,9 +223,9 @@ $('packetTool').onclick=()=>{
     if(gap[1]-gap[0]<2||events.length>=128)return status('Shorten an existing event to make room.',true);
     const at=focus>=gap[0]&&focus<gap[1]-1?focus:gap[0]+Math.floor((gap[1]-gap[0])/4);
     e=makeEvent(at,gap[1]-at);
-    events.push(e);events.sort((a,b)=>a.start-b.start);eventChoices();update('start');
+    events.push(e);events.sort((a,b)=>a.start-b.start);dirty=true;eventChoices();update('start');
   };
-  $('removeEvent').onclick=()=>{events.splice(events.indexOf(e),1);e=events[0];eventChoices();update('start')};
+  $('removeEvent').onclick=()=>{events.splice(events.indexOf(e),1);e=events[0];dirty=true;eventChoices();update('start')};
   $('packetSize').onchange=$('packetSilent').onchange=discard;
   function stop(){
     run?.worker?.terminate();
@@ -271,7 +272,7 @@ $('packetTool').onclick=()=>{
           status((d.pass===1?'Encoding MPEG-4':'Decoding edits and saving H.264')+' · '+d.done+' / '+d.total+' frames');return;
         }
         if(!d.ok)return;
-        result=new Blob([d.out],{type:'video/mp4'});stop();
+        result=new Blob([d.out],{type:'video/mp4'});dirty=true;stop();
         resultURL=URL.createObjectURL(result);player.src=resultURL;
         canvas.hidden=true;player.hidden=false;$('jog').disabled=true;
         $('savePacket').hidden=$('usePacket').hidden=false;
@@ -304,6 +305,6 @@ $('packetTool').onclick=()=>{
   eventChoices();update('start');
 };
 $('codecInfo').onclick=()=>{
-  dialog('Codec licenses','<p>The P-frame worker uses FFmpeg 7.1.3 and x264, compiled with Emscripten 3.1.69. The worker is distributed under GNU GPL version 2 or later, without warranty. Corresponding source and build scripts are in the Phasecut source download.</p><textarea id="notices" readonly rows="12" aria-label="License notices"></textarea>');
-  $('notices').value=$('licenseText')?.textContent||'See codec/COPYING and codec/emscripten-notices.txt';
+  dialog('Codec licenses','<p>Phasecut is GPL-2.0-or-later. The P-frame worker uses FFmpeg 7.1.3 and x264, compiled with Emscripten 3.1.69, and is distributed without warranty. Corresponding source is the Phasecut tree plus the upstream archives fetched by codec/fetch-sources.sh. See LICENSE, NOTICE and codec/README.md.</p><textarea id="notices" readonly rows="12" aria-label="License notices"></textarea>');
+  $('notices').value=$('licenseText')?.textContent||'See LICENSE, codec/COPYING and codec/emscripten-notices.txt';
 };

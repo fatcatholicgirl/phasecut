@@ -64,15 +64,45 @@ function packetPlan(doc,n,scores){
     const verify=(ok,msg)=>check(ok,'Event '+(i+1)+' · '+msg);
     for(let j=start;j<end;j++)verify(reserved[j]||!key[j],'Recovery keyframe '+j+' falls inside the effect.');
   }
+  function fitCounts(counts,avail){
+    const n=counts.length,sum=counts.reduce((s,c)=>s+c,0);
+    if(sum<=avail)return counts;
+    check(avail>=n,'The segments run past the event.');
+    const raw=counts.map(c=>c*avail/sum),out=raw.map(v=>Math.max(1,Math.floor(v)));
+    let total=out.reduce((s,c)=>s+c,0);
+    while(total>avail){
+      const i=out.indexOf(Math.max(...out));
+      if(out[i]<=1)break;
+      out[i]--;total--;
+    }
+    raw.map((v,i)=>({i,f:v-Math.floor(v)})).sort((a,b)=>b.f-a.f).forEach(({i})=>{
+      if(total<avail){out[i]++;total++}
+    });
+    return out;
+  }
   for(const {start,cycle,end,repeat,i,parts} of windows){
     const verify=(ok,msg)=>check(ok,'Event '+(i+1)+' · '+msg);
     for(let c=0;c<repeat;c++){
       const from=start+c*cycle,to=from+cycle;
       let at=reserved[from]?from+1:from;
+      const avail=to-at;
+      const counts=parts.map((part,j)=>part.count??(j===parts.length-1?null:0));
+      const blank=counts[counts.length-1]==null;
+      const known=counts.map((count,j)=>count==null?0:count);
+      if(blank){
+        const used=known.slice(0,-1).reduce((s,c)=>s+c,0);
+        if(used>=avail&&avail>=parts.length){
+          const fitted=fitCounts(known.slice(0,-1),avail-1);
+          fitted.forEach((count,j)=>known[j]=count);
+        }
+        known[known.length-1]=Math.max(1,avail-known.slice(0,-1).reduce((s,c)=>s+c,0));
+      }
+      const fitted=fitCounts(known,avail);
       parts.forEach((part,j)=>{
         const remaining=to-at;
         if(remaining<=0)return;
-        let len=part.count??(j===parts.length-1?remaining:0);
+        let len=fitted[j];
+        verify(part.count==null?j===parts.length-1:Number.isInteger(part.count)&&part.count>0,'Check the segment lengths. Only the last count can be blank.');
         verify(Number.isInteger(len)&&len>0,'Check the segment lengths. Only the last count can be blank.');
         if(len>remaining){
           verify(j===parts.length-1,'Check the segment lengths. Only the last segment can be clipped.');

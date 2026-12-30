@@ -49,6 +49,14 @@ assert.deepEqual(keyList(packetPlan({fps:10,events:[{type:'sequence',start:.2,en
 assert.throws(()=>packetPlan({fps:10,events:[{type:'sequence',start:2,end:2.4,repeat:4,segments:[{type:'bloom',source_frame:2,count:4}]}]},30),/Event 1/);
 const glideBreak=packetPlan({fps:10,events:[{type:'sequence',start:.2,end:.8,segments:[{type:'bloom',source_frame:2,count:3},{type:'hold',count:3}]}]},20);
 assert.deepEqual([...glideBreak.map.slice(2,9)],[2,2,2,-1,-1,-1,8]);
+const lapMix=packetPlan({fps:10,events:[{type:'sequence',start:.4,end:1.2,repeat:2,segments:[
+  {type:'bloom',source_frame:2,count:7},{type:'melt',donor_frame:16,count:1,skip_keyframes:true}
+]}]},30);
+assert.equal(lapMix.report.filter(x=>x.type==='melt').length,2);
+assert.ok(lapMix.report.filter(x=>x.type==='melt').every(x=>x.length>=1));
+assert.deepEqual(lapMix.report.map(x=>[x.type,x.start,x.length]),[
+  ['bloom',4,7],['melt',11,1],['bloom',13,6],['melt',19,1]
+]);
 console.log('Packet mapping, original donors, skipped keyframes and recovery OK');
 console.log('Hold, keyframe repeat, laps, recovery options and cadence OK');
 (async()=>{

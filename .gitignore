@@ -4,3 +4,9 @@ dist/*
 !dist/packet-engine.js
 !dist/packet-engine.wasm
 .DS_Store
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+node_modules/
+npm-debug.log*

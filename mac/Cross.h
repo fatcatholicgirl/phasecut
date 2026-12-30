@@ -12,15 +12,22 @@ typedef struct { NSPoint origin; NSSize size; } NSRect;
 enum { WKAudiovisualMediaTypeNone=0, NSWindowStyleMaskTitled=1, NSWindowStyleMaskClosable=2,
  NSWindowStyleMaskMiniaturizable=4, NSWindowStyleMaskResizable=8, NSBackingStoreBuffered=2,
  WKNavigationActionPolicyAllow=1, WKNavigationActionPolicyCancel=0, NSModalResponseOK=1,
- NSApplicationActivationPolicyRegular=0 };
+ NSApplicationActivationPolicyRegular=0, NSAlertSecondButtonReturn=1001,
+ NSTerminateCancel=0, NSTerminateNow=1, NSTerminateLater=2 };
+typedef long NSApplicationTerminateReply;
 @protocol WKUIDelegate @end
 @protocol WKScriptMessageHandlerWithReply @end
 @protocol NSApplicationDelegate @end
 @protocol WKNavigationDelegate @end
-@class WKOpenPanelParameters, NSNotification;
+@protocol NSWindowDelegate @end
+@class WKOpenPanelParameters, NSNotification, NSError;
 @interface NSString:NSObject @end
+@interface NSObject (Phasecut)
+- (BOOL)respondsToSelector:(SEL)selector;
+@end
 @interface NSNumber:NSObject
 + (NSNumber*)numberWithBool:(BOOL)value;
+- (BOOL)boolValue;
 @end
 @interface NSArray:NSObject @end
 @interface NSDictionary:NSObject
@@ -48,8 +55,10 @@ enum { WKAudiovisualMediaTypeNone=0, NSWindowStyleMaskTitled=1, NSWindowStyleMas
 @property NSSize contentMinSize;
 @property(strong) NSAppearance *appearance;
 @property(strong) id contentView;
+@property(weak) id delegate;
 - (void)center;
 - (void)makeKeyAndOrderFront:(id)sender;
+- (void)close;
 @end
 @class NSMenu;
 @interface NSMenuItem:NSObject
@@ -66,6 +75,13 @@ enum { WKAudiovisualMediaTypeNone=0, NSWindowStyleMaskTitled=1, NSWindowStyleMas
 - (BOOL)setActivationPolicy:(long)policy;
 - (void)activateIgnoringOtherApps:(BOOL)v;
 - (void)run;
+- (void)replyToApplicationShouldTerminate:(BOOL)shouldTerminate;
+@end
+@interface NSAlert:NSObject
+@property(copy) NSString *messageText;
+@property(copy) NSString *informativeText;
+- (void)addButtonWithTitle:(NSString*)title;
+- (long)runModal;
 @end
 @interface NSSavePanel:NSObject
 + (NSSavePanel*)savePanel;
@@ -92,6 +108,7 @@ enum { WKAudiovisualMediaTypeNone=0, NSWindowStyleMaskTitled=1, NSWindowStyleMas
 - (id)initWithFrame:(NSRect)frame configuration:(WKWebViewConfiguration*)config;
 @property(weak) id UIDelegate,navigationDelegate;
 - (id)loadFileURL:(NSURL*)url allowingReadAccessToURL:(NSURL*)access;
+- (void)evaluateJavaScript:(NSString*)script completionHandler:(void (^)(id, NSError*))handler;
 @end
 @interface NSURLRequest:NSObject
 @property(readonly) NSURL *URL;

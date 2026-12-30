@@ -1,0 +1,9 @@
+{
+  "name": "phasecut",
+  "private": true,
+  "description": "Local macOS and browser video editor for datamosh, CRT and pixel effects.",
+  "license": "GPL-2.0-or-later",
+  "devDependencies": {
+    "playwright": "1.55.1"
+  }
+}

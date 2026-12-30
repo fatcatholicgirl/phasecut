@@ -60,14 +60,36 @@ let state={clips:[],name:'Neon Drift',audio:true,visible:true},selected=0,time=0
 let loop=true,mute=false,compare=false,snap=true,playing=false,loading=false,rendering=false;
 let historyBack=[],historyNext=[],frameRequest,dirty=false,revision=0;
 let displayCanvas=$('screen'),draw;
-try{
-  draw=makeRenderer(displayCanvas);
-}catch(error){
-  // A failed shader compile still reserves a WebGL context on that canvas.
-  console.warn('Using software effects',error);
+function useSoftware(reason){
+  console.warn('Using software effects',reason);
   displayCanvas.replaceWith(displayCanvas.cloneNode(false));
   displayCanvas=$('screen');
+  displayCanvas.onclick=()=>$('play').click();
   draw=softwareRenderer(displayCanvas);
+}
+function watchContext(canvas){
+  canvas.addEventListener('webglcontextlost',event=>{
+    event.preventDefault();
+    toast('The graphics preview stopped. Restoring…');
+  });
+  canvas.addEventListener('webglcontextrestored',()=>{
+    try{
+      const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,preserveDrawingBuffer:true});
+      if(!gl)throw Error('WebGL unavailable');
+      draw=gpuRenderer(canvas,gl);render(true);
+    }catch(error){
+      useSoftware(error);
+      toast('Using software preview after the graphics context was lost.');
+      render(true);
+    }
+  });
+}
+try{
+  draw=makeRenderer(displayCanvas);
+  if(displayCanvas.getContext('webgl2'))watchContext(displayCanvas);
+}catch(error){
+  // A failed shader compile still reserves a WebGL context on that canvas.
+  useSoftware(error);
 }
 const clip=()=>state.clips[selected];
 const lengthOf=c=>c.end-c.start;
@@ -387,19 +409,24 @@ function seek(value,follow=true){
   else render(true);
   updateHead(follow);
 }
+let playGen=0;
 function pause(){
+  playGen++;
   playing=false;video?.pause();cancelAnimationFrame(frameRequest);
   setIcon($('play'),'Play','Play (Space)');
 }
 async function play(){
   if(!clip()||playing||loading)return;
   if(time>=total()-.002)seek(0);
+  const gen=++playGen;
   try{
     audioGraph();playing=true;setIcon($('play'),'Pause','Pause (Space)');
     await video.play();
-    if(playing){cancelAnimationFrame(frameRequest);tick()}
+    if(gen!==playGen||!playing)return;
+    cancelAnimationFrame(frameRequest);tick();
   }catch(e){
-    if(playing){pause();if(rendering)finishExport('Playback failed');else toast('This video could not play. Try an H.264 MP4.')}
+    if(gen!==playGen||!playing)return;
+    pause();if(rendering)finishExport('Playback failed');else toast('This video could not play. Try an H.264 MP4.');
   }
 }
 function tick(){
@@ -615,6 +642,7 @@ async function buildStrip(id){
   v.muted=true;v.playsInline=true;v.preload='auto';v.src=fileURL;
   try{
     await once(v,'loadeddata');
+    if(revision!==id)return;
     const n=clamp(Math.ceil(sourceDuration*3),18,72);
     thumbnails=Array(n);
     for(let i=0;i<n;i++){
@@ -704,6 +732,11 @@ function newSource(file){
   dialog('Replace project?','<p>Loading a video will discard the current timeline and effects.</p><footer><button id="cancel">Cancel</button><button class="btn primary" id="replace">Replace</button></footer>');
   $('cancel').onclick=close;$('replace').onclick=()=>{close();load(file)};
 }
+addEventListener('beforeunload',e=>{
+  if(!dirty)return;
+  e.preventDefault();
+  e.returnValue='';
+});
 $('demo').onclick=()=>newSource();
 $('empty').onclick=$('import').onclick=()=>{pause();$('file').click()};
 $('file').onchange=()=>{if($('file').files.length)newSource($('file').files[0]);$('file').value=''};
