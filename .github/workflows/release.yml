@@ -1,0 +1,70 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Resolve version and release notes
+        id: meta
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+          notes=".github/release-notes/${tag}.md"
+          test -f "$notes"
+          test -d dist/Phasecut.app
+          test -f dist/Phasecut.html
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "notes=$notes" >> "$GITHUB_OUTPUT"
+      - name: Check the committed Mac bundle
+        run: python3 tests/bundle.py
+      - name: Package the universal Mac app
+        run: |
+          version="${{ steps.meta.outputs.version }}"
+          ditto -c -k --keepParent dist/Phasecut.app "Phasecut-${version}-mac.zip"
+      - name: Collect the portable editor
+        run: |
+          version="${{ steps.meta.outputs.version }}"
+          cp dist/Phasecut.html "Phasecut-${version}.html"
+      - name: Collect GPL corresponding source
+        run: |
+          version="${{ steps.meta.outputs.version }}"
+          bash codec/fetch-sources.sh
+          stage="Phasecut-${version}-corresponding-source"
+          mkdir -p "$stage/upstream"
+          git archive --format=tar --prefix="Phasecut-${version}/" HEAD | tar -x -C "$stage"
+          cp dist/codec-build/ffmpeg-7.1.3.tar.xz dist/codec-build/x264.tar.gz "$stage/upstream/"
+          printf '%s\n' \
+            'f0bf043299db9e3caacb435a712fc541fbb07df613c4b893e8b77e67baf3adbe  upstream/ffmpeg-7.1.3.tar.xz' \
+            '41606cb8e788a7f8c4514290646d4ba5c7bc68d9e1ccd1a73f446a90546913eb  upstream/x264.tar.gz' \
+            > "$stage/SHA256SUMS"
+          tar -czf "Phasecut-${version}-corresponding-source.tar.gz" "$stage"
+      - name: Write asset checksums
+        run: |
+          version="${{ steps.meta.outputs.version }}"
+          shasum -a 256 \
+            "Phasecut-${version}-mac.zip" \
+            "Phasecut-${version}.html" \
+            "Phasecut-${version}-corresponding-source.tar.gz" \
+            > SHA256SUMS
+      - name: Create the GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: ${{ steps.meta.outputs.notes }}
+          files: |
+            Phasecut-${{ steps.meta.outputs.version }}-mac.zip
+            Phasecut-${{ steps.meta.outputs.version }}.html
+            Phasecut-${{ steps.meta.outputs.version }}-corresponding-source.tar.gz
+            SHA256SUMS
+          fail_on_unmatched_files: true
