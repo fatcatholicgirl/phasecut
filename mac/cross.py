@@ -26,7 +26,7 @@ exports:
     (build/f'lib{name}.tbd').write_text(data+'...\n')
     return '-l'+name
 libs=[
-    interface('AppKit','NSWindow NSApplication NSMenu NSOpenPanel NSSavePanel NSAppearance'),
+    interface('AppKit','NSWindow NSApplication NSMenu NSOpenPanel NSSavePanel NSAppearance NSAlert'),
     interface('Foundation','NSNumber NSDictionary NSData NSMutableData NSBundle'),
     interface('WebKit','WKContentWorld WKWebView WKWebViewConfiguration'),
     interface('CoreFoundation',symbols='___CFConstantStringClassReference'),

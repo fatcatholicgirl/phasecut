@@ -615,6 +615,7 @@ async function buildStrip(id){
   v.muted=true;v.playsInline=true;v.preload='auto';v.src=fileURL;
   try{
     await once(v,'loadeddata');
+    if(revision!==id)return;
     const n=clamp(Math.ceil(sourceDuration*3),18,72);
     thumbnails=Array(n);
     for(let i=0;i<n;i++){
@@ -704,6 +705,11 @@ function newSource(file){
   dialog('Replace project?','<p>Loading a video will discard the current timeline and effects.</p><footer><button id="cancel">Cancel</button><button class="btn primary" id="replace">Replace</button></footer>');
   $('cancel').onclick=close;$('replace').onclick=()=>{close();load(file)};
 }
+addEventListener('beforeunload',e=>{
+  if(!dirty)return;
+  e.preventDefault();
+  e.returnValue='';
+});
 $('demo').onclick=()=>newSource();
 $('empty').onclick=$('import').onclick=()=>{pause();$('file').click()};
 $('file').onchange=()=>{if($('file').files.length)newSource($('file').files[0]);$('file').value=''};

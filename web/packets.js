@@ -171,14 +171,14 @@ $('packetTool').onclick=()=>{
     catch(err){status(err.message,true);$('runPacket').disabled=true}
   }
   for(const [k] of fields){
-    const set=val=>{e[k]=Number(val);update(k)};
+    const set=val=>{e[k]=Number(val);dirty=true;update(k)};
     $('p-'+k).oninput=ev=>set(ev.target.value);
     $('num-'+k).onchange=ev=>set(ev.target.value);
     $('num-'+k).onkeydown=ev=>{if(ev.key==='Enter')ev.target.blur()};
   }
-  $('packetMode').onchange=ev=>{e.mode=+ev.target.value;update('start')};
-  $('autoMotion').onchange=ev=>{e.auto=ev.target.checked;update('source')};
-  $('resumeJump').onchange=ev=>{e.resume=ev.target.checked;update('donor')};
+  $('packetMode').onchange=ev=>{e.mode=+ev.target.value;dirty=true;update('start')};
+  $('autoMotion').onchange=ev=>{e.auto=ev.target.checked;dirty=true;update('source')};
+  $('resumeJump').onchange=ev=>{e.resume=ev.target.checked;dirty=true;update('donor')};
   $('jog').oninput=ev=>scrub(+ev.target.value);
   $('chooseEvent').onchange=ev=>{e=events[+ev.target.value];update('start')};
   $('packetStrip').onclick=ev=>{
@@ -193,9 +193,9 @@ $('packetTool').onclick=()=>{
     if(gap[1]-gap[0]<2||events.length>=128)return status('Shorten an existing event to make room.',true);
     const at=focus>=gap[0]&&focus<gap[1]-1?focus:gap[0]+Math.floor((gap[1]-gap[0])/4);
     e=makeEvent(at,gap[1]-at);
-    events.push(e);events.sort((a,b)=>a.start-b.start);eventChoices();update('start');
+    events.push(e);events.sort((a,b)=>a.start-b.start);dirty=true;eventChoices();update('start');
   };
-  $('removeEvent').onclick=()=>{events.splice(events.indexOf(e),1);e=events[0];eventChoices();update('start')};
+  $('removeEvent').onclick=()=>{events.splice(events.indexOf(e),1);e=events[0];dirty=true;eventChoices();update('start')};
   $('packetSize').onchange=$('packetSilent').onchange=discard;
   function stop(){
     run?.worker?.terminate();
@@ -242,7 +242,7 @@ $('packetTool').onclick=()=>{
           status((d.pass===1?'Encoding MPEG-4':'Decoding edits and saving H.264')+' · '+d.done+' / '+d.total+' frames');return;
         }
         if(!d.ok)return;
-        result=new Blob([d.out],{type:'video/mp4'});stop();
+        result=new Blob([d.out],{type:'video/mp4'});dirty=true;stop();
         resultURL=URL.createObjectURL(result);player.src=resultURL;
         canvas.hidden=true;player.hidden=false;$('jog').disabled=true;
         $('savePacket').hidden=$('usePacket').hidden=false;

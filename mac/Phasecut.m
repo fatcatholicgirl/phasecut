@@ -6,8 +6,10 @@
 #import <WebKit/WebKit.h>
 #endif
 
-@interface Editor : NSObject <WKUIDelegate, WKScriptMessageHandlerWithReply, NSApplicationDelegate, WKNavigationDelegate>
+@interface Editor : NSObject <WKUIDelegate, WKScriptMessageHandlerWithReply, NSApplicationDelegate, WKNavigationDelegate, NSWindowDelegate>
 @end
+
+static BOOL discardConfirmed;
 
 @implementation Editor {
     NSWindow *window;
@@ -15,6 +17,39 @@
     NSURL *entry;
     NSURL *destination;
     NSMutableData *output;
+}
+
+- (void)confirmDiscard:(void (^)(BOOL proceed))done {
+    if (discardConfirmed || !web) { done(YES); return; }
+    [web evaluateJavaScript:@"typeof dirty!=='undefined'&&!!dirty" completionHandler:^(id result, NSError *error) {
+        BOOL unsaved = !error && [result respondsToSelector:@selector(boolValue)] && [result boolValue];
+        if (!unsaved) { done(YES); return; }
+        NSAlert *alert = [NSAlert new];
+        alert.messageText = @"Discard unsaved edits?";
+        alert.informativeText = @"Closing Phasecut will discard the current timeline and effects.";
+        [alert addButtonWithTitle:@"Cancel"];
+        [alert addButtonWithTitle:@"Discard"];
+        done([alert runModal] == NSAlertSecondButtonReturn);
+    }];
+}
+
+- (BOOL)windowShouldClose:(NSWindow *)sender {
+    if (discardConfirmed) return YES;
+    [self confirmDiscard:^(BOOL proceed) {
+        if (!proceed) return;
+        discardConfirmed = YES;
+        [sender close];
+    }];
+    return NO;
+}
+
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)app {
+    if (discardConfirmed) return NSTerminateNow;
+    [self confirmDiscard:^(BOOL proceed) {
+        if (proceed) discardConfirmed = YES;
+        [app replyToApplicationShouldTerminate:proceed];
+    }];
+    return NSTerminateLater;
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
@@ -32,6 +67,7 @@
     window.releasedWhenClosed = NO;
     window.contentMinSize = NSMakeSize(860, 570);
     window.appearance = [NSAppearance appearanceNamed:@"NSAppearanceNameDarkAqua"];
+    window.delegate = self;
     web = [[WKWebView alloc] initWithFrame:frame configuration:config];
     web.UIDelegate = self;
     web.navigationDelegate = self;
