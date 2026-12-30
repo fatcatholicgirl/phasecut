@@ -23,7 +23,48 @@ const {execFileSync}=require('node:child_process');
     const initial=await frame();
     await p.click('#compare');assert.notEqual(await frame(),initial);
     await p.click('#compare');
+    assert.equal(await p.evaluate(()=>!!$('screen').getContext('webgl2')),!process.env.SOFTWARE);
+    const style=name=>p.click('button[data-smear="'+name+'"]');
+    const number=async(id,value)=>{
+      await p.fill('#'+id+'Num',String(value));await p.press('#'+id+'Num','Enter');
+    };
+    await p.click('#crt .switch');
+    const results=new Set();
+    for(const mode of ['Classic','Flow','Streak','Melt','Bloom','Echo']){
+      await style(mode);
+      assert.equal(await p.locator('#reach').isVisible(),mode!=='Classic');
+      assert.equal(await p.locator('#angle').isVisible(),['Streak','Melt','Echo'].includes(mode));
+      const image=await frame();
+      results.add(image);
+      if(mode==='Melt')assert.equal(await p.inputValue('#angle'),'90');
+      if(mode==='Bloom'){
+        await p.click('#inward');assert.notEqual(await frame(),image);
+        await p.click('#outward');assert.equal(await frame(),image);
+      }
+      if(mode==='Classic')continue;
+      await number('reach',285);assert.notEqual(await frame(),image);
+      await number('reach',128);
+      if(await p.locator('#angle').isVisible()){
+        await number('angle',211);assert.notEqual(await frame(),image);
+        await p.click('#undo');assert.equal(await frame(),image);
+      }
+      await p.click('#play');
+      await p.waitForFunction(start=>time>start+.18,await p.evaluate(()=>time));
+      await p.click('#play');
+      assert.equal(await p.evaluate(()=>$('screen').getContext('webgl2')?.getError()||0),0);
+      await p.evaluate(async()=>{
+        seek(3.25);
+        if(video.seeking)await once(video,'seeked');
+      });
+    }
+    assert.equal(results.size,6);
+    await p.click('#reset');assert.equal(await p.evaluate(()=>clip().fx.smear),'Classic');
+    await p.click('button[data-key="Glitch"]');
+    await style('Streak');await number('angle',43);
+    console.log('Six distinct styles, playback, reach, direction and reset OK');
     await p.click('#split');
+    await style('Melt');
+    assert.deepEqual(await p.evaluate(()=>state.clips.map(c=>[c.fx.smear,c.fx.angle])),[['Streak',43],['Melt',90]]);
     await p.click('button[data-key="8-Bit"]');
     assert.deepEqual(await p.evaluate(()=>state.clips.map(c=>c.fx.pixels)),[false,true]);
     await p.click('#duplicate');assert.equal(await p.evaluate(()=>state.clips.length),3);
@@ -41,6 +82,7 @@ const {execFileSync}=require('node:child_process');
     assert.equal(await p.evaluate(()=>clip().fx.mosh),false);
     assert.equal(await p.evaluate(()=>rate()),24);
     await p.click('button[data-key="Glitch"]');
+    await style('Melt');await number('reach',165);
     await p.fill('#amountNum','77');await p.press('#amountNum','Enter');
     assert.equal(await p.evaluate(()=>clip().fx.amount),77);
     const box=await p.locator('.handle[data-edge=end]').boundingBox();
@@ -48,7 +90,8 @@ const {execFileSync}=require('node:child_process');
     await p.mouse.move(box.x-165,box.y+21,{steps:5});await p.mouse.up();
     const d=await p.evaluate(()=>total());assert.ok(d<2.2&&d>1.8,d);
     await p.evaluate(()=>seek(1));
-    await p.click('#split');await p.click('button[data-key="8-Bit"]');
+    await p.click('#split');await style('Echo');
+    assert.deepEqual(await p.evaluate(()=>state.clips.map(c=>[c.fx.smear,c.fx.reach])),[['Melt',165],['Echo',165]]);
     await p.click('#export');await p.click('#startExport');await p.click('#cancelExport');
     await p.waitForFunction(()=>!rendering);assert.equal(await p.evaluate(()=>time),1);
     await p.click('#export');console.log(await p.locator('#format').textContent());

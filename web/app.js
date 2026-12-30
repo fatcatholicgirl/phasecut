@@ -28,14 +28,27 @@ function dialog(title,html){
 }
 function close(){ $('modal').close() }
 $('close').onclick=close;
+const smearStyles=[
+  ['Classic','Original block tearing','M3 6h12m3 0h3M7 10h13M3 14h7m3 0h5M5 18h13'],
+  ['Flow','Follow motion during playback','M2 8c8 0 7-5 14-5s6 6 2 6H9c-6 0-6 5-6 5m4 2c5-5 10 2 15-4M7 21c5-5 10 2 15-4'],
+  ['Streak','Stretch pixels along a direction','M3 5h11m-6 4h13M3 13h16M8 17h5m3 0h5'],
+  ['Melt','Pull uneven strips like wet paint','M4 4v9M8 4v16m4-16v10m4-10v13m4-13v5'],
+  ['Bloom','Spread trails toward or away from the center','M9 9 4 4m0 4V4h4m7 5 5-5m-4 0h4v4m-5 7 5 5m0-4v4h-4m-7-5-5 5m4 0H4v-4'],
+  ['Echo','Repeat offset copies of past frames','M3 5h8v14H3zM14 6h2v12h-2m5-11h2v10h-2']
+];
+const smearDefaults={smear:'Classic',reach:128,angle:0,inward:false};
 const presets={
   Clean:{mosh:false,amount:50,block:24,feedback:42,crt:false,scan:35,rgb:4,noise:12,pixels:false,size:12},
   Glitch:{mosh:true,amount:58,block:24,feedback:48,crt:true,scan:30,rgb:5,noise:12,pixels:false,size:12},
   VHS:{mosh:true,amount:12,block:10,feedback:25,crt:true,scan:85,rgb:10,noise:43,pixels:false,size:10},
   '8-Bit':{mosh:false,amount:35,block:20,feedback:36,crt:false,scan:25,rgb:3,noise:10,pixels:true,size:20}
 };
+for(const preset of Object.values(presets))Object.assign(preset,smearDefaults);
 const sections=[
-  ['mosh','Datamosh','Mosh',[['amount','Intensity',0,100,'%'],['block','Block size',4,96,'px'],['feedback','Feedback',0,100,'%']]],
+  ['mosh','Datamosh','Mosh',[
+    ['amount','Intensity',0,100,'%'],['reach','Smear length',1,384,'px'],['angle','Direction',0,359,'°'],
+    ['block','Block size',4,96,'px'],['feedback','Feedback',0,100,'%']
+  ]],
   ['crt','CRT Texture','CRT',[['scan','Scanlines',0,100,'%'],['rgb','RGB shift',0,24,'px'],['noise','Noise',0,100,'%']]],
   ['pixels','Pixelation','Pixel',[['size','Pixel size',2,80,'px']]]
 ];
@@ -86,11 +99,36 @@ function applyPreset(name){
 }
 function changed(){
   if(compare)toggleCompare();
-  updatePreset();render(true);
+  updatePreset();
+  // While playing, let the next frame pick up edits without discarding trails.
+  if(!playing)render(true);
 }
 function updatePreset(){
   for(const el of $('presets').children)
     pressed(el,!!clip() && JSON.stringify(clip().fx)===JSON.stringify(presets[el.dataset.key]));
+}
+function setSmear(patch){
+  if(!clip())return;
+  save();
+  Object.assign(clip().fx,{mosh:true},patch);
+  syncEffects();changed();
+}
+function buildSmears(box){
+  const picker=document.createElement('div');
+  picker.innerHTML='<div class="field" id="smearLabel">Smear style</div><div id="smears" role="group" aria-labelledby="smearLabel"></div>';
+  box.append(picker);
+  for(const [key,hint,path] of smearStyles){
+    const button=document.createElement('button');
+    button.title=hint;button.dataset.smear=key;
+    button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+path+'"/></svg>'+key;
+    button.onclick=()=>{
+      if(!clip()||clip().fx.smear===key&&clip().fx.mosh)return;
+      const patch={smear:key};
+      if(clip().fx.smear!==key)patch.angle=key==='Melt'?90:0;
+      setSmear(patch);
+    };
+    $('smears').append(button);
+  }
 }
 function buildEffects(){
   for(const key in presets){
@@ -112,11 +150,20 @@ function buildEffects(){
       if(clip().fx[key]&&box.hidden)title.click();
       syncEffects();changed();
     };
+    if(key==='mosh')buildSmears(box);
     for(const [id,label,min,max,unit] of params){
       const div=document.createElement('div');div.className='param';
       const attrs=' min="'+min+'" max="'+max+'" step="1" aria-label="'+label+'"';
       div.innerHTML='<div class="field"><label for="'+id+'">'+label+'</label><div class="number"><input type="number" id="'+id+'Num"'+attrs+'><span>'+unit+'</span></div></div><input type="range" id="'+id+'"'+attrs+'>';
       box.append(div);
+      if(id==='angle'){
+        div.querySelector('label').insertAdjacentHTML('beforeend','<svg id="compass" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-7-7 7 7-7 7"/></svg>');
+        const bloom=document.createElement('div');bloom.className='field';bloom.id='bloomDirection';
+        bloom.innerHTML='Direction<div role="group" aria-label="Bloom direction"><button id="outward">Outward</button><button id="inward">Inward</button></div>';
+        box.append(bloom);
+        $('outward').onclick=()=>setSmear({inward:false});
+        $('inward').onclick=()=>setSmear({inward:true});
+      }
       const slider=$(id),number=$(id+'Num');
       let before;
       slider.oninput=()=>{
@@ -140,6 +187,12 @@ function buildEffects(){
 function syncEffects(){
   updatePreset();
   const fx=clip()?.fx||presets.Clean;
+  for(const button of $('smears').children)pressed(button,button.dataset.smear===fx.smear);
+  $('reach').parentNode.hidden=fx.smear==='Classic';
+  $('angle').parentNode.hidden=!['Streak','Melt','Echo'].includes(fx.smear);
+  $('compass').style.transform='rotate('+fx.angle+'deg)';
+  $('bloomDirection').hidden=fx.smear!=='Bloom';
+  pressed($('inward'),fx.inward);pressed($('outward'),!fx.inward);
   for(const [key,,,params] of sections){
     $(key).classList.toggle('off',!fx[key]);
     $(key).querySelector('.switch').setAttribute('aria-checked',fx[key]);
@@ -667,6 +720,7 @@ $('shortcuts').onclick=()=>dialog('Keyboard shortcuts',keys.map(([a,b])=>'<div c
 document.onkeydown=e=>{
   if($('modal').open||loading||rendering||e.target.matches('input:not([type=range]),select'))return;
   const key=e.key.toLowerCase(),cmd=e.metaKey||e.ctrlKey;
+  if(e.target.matches('input[type=range]')&&['arrowleft','arrowright','home','end'].includes(key))return;
   const action=cmd?{o:'import',e:'export',z:e.shiftKey?'redo':'undo',d:'duplicate'}[key]:
     {' ':'play',s:'split',backspace:'delete',delete:'delete',b:'compare',m:'sound',l:'loop',f:'full',arrowleft:'prev',arrowright:'next'}[key];
   if(action){e.preventDefault();$(action).click();return}

@@ -1,4 +1,4 @@
-# Phasecut
+# Phasecut 1.1
 
 A local single-source video editor for macOS 13 or later. It uses the Mac's WebKit, GPU and media codecs. The app and standalone HTML run without an account, network connection, server or plug-ins. No video leaves the computer.
 
@@ -16,7 +16,20 @@ Unzip the Mac download, move Phasecut to Applications and open it. The cross-bui
 
 - **Datamosh** combines displaced blocks and scanline tears with temporal feedback. During playback a WebGL2 pass estimates a movement vector per block by matching luma samples in successive frames. The next pass moves pixels from a feedback buffer using those vectors, selectively corrupts them and mixes in new pixels. Try increasing Feedback before a hard cut. Seeking resets the buffer, so play through the cut to see the full effect. This is a pixel effect and leaves encoded source frames intact.
 - **CRT Texture** combines adjustable scanlines, horizontal RGB separation and animated grain.
-- **Pixelation** quantizes sampling to an adjustable square grid. The pixel controls use a 1280-pixel reference width. The 2D software fallback uses simpler feedback without motion estimation.
+- **Pixelation** quantizes sampling to an adjustable square grid. The pixel controls use a 1280-pixel reference width. The 2D software fallback uses simpler feedback and a coarser motion estimate for Flow.
+
+## Smear styles
+
+Choose a section in the timeline, then pick a **Smear style** under **Datamosh**. This enables Datamosh while preserving the section's CRT and pixel settings. Use **Smear length** to control the distance and **Feedback** to keep older frames visible for longer. When editing an angle, 0° points right and 90° points down. Press Space to judge motion and feedback.
+
+| Style | What to try |
+| --- | --- |
+| Classic | Keep the original block breaks, horizontal tears and RGB splits. |
+| Flow | Follow moving blocks with trails. Try 160 px and 74% feedback across a hard cut. |
+| Streak | Stretch strips of the image along an angle. Try 90 px at 180° for leftward streaks. |
+| Melt | Let bands slide at different speeds. Start at 90° for drips or 270° for an upward pull. |
+| Bloom | Send repeated images outward from the center or switch to Inward for a collapsing trail. |
+| Echo | Layer three offset copies on top of the fading previous frame. Increase the length to separate them. |
 
 ## Limits
 
