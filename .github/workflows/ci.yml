@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install Playwright
+        run: npm ci
+      - name: Check the committed Mac bundle
+        run: python3 tests/bundle.py
+      - name: Run headless editor tests
+        run: |
+          # Playwright's Chromium build cannot decode the H.264 demo. Use Chrome.
+          export CHROMIUM="$(command -v google-chrome || command -v google-chrome-stable)"
+          SOFTWARE=1 node tests/editor.cjs
+          node tests/packets.cjs
+          node tests/unsaved.cjs
+          node tests/preview.cjs
