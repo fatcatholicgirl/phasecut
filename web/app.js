@@ -23,6 +23,7 @@ function toast(msg){
   timer=setTimeout(()=>$('toast').hidden=true,3400);
 }
 function dialog(title,html){
+  $('modal').className='';
   $('modalTitle').textContent=title;$('content').innerHTML=html;
   if(!$('modal').open)$('modal').showModal();
 }
@@ -91,7 +92,7 @@ function restore(from,to){
   if(!from.length||rendering)return;
   pause();to.push(snapshot());
   ({state,time,selected}=from.pop());dirty=true;
-  historyButtons();refresh();seek(time);
+  historyButtons();syncCrop();refresh();seek(time);
 }
 $('undo').onclick=()=>restore(historyBack,historyNext);
 $('redo').onclick=()=>restore(historyNext,historyBack);
@@ -344,11 +345,11 @@ function toggleCompare(){
 }
 $('compare').onclick=toggleCompare;
 function resize(scale=1){
-  const w=video.videoWidth,h=video.videoHeight;
+  const {w,h}=sourceRect();
   displayCanvas.width=Math.max(2,Math.round(w*scale/2)*2);
   displayCanvas.height=Math.max(2,Math.round(h*scale/2)*2);
 }
-const previewSize=()=>Math.min(1,1440/Math.max(video.videoWidth,video.videoHeight));
+const previewSize=()=>Math.min(1,1440/Math.max(sourceRect().w,sourceRect().h));
 let lastDrawn=-1,lastFrame=0;
 function render(reset=false){
   displayCanvas.hidden=!state.visible||!clip();$('empty').hidden=!!clip();
@@ -356,7 +357,7 @@ function render(reset=false){
   const index=video.getVideoPlaybackQuality?.().totalVideoFrames;
   if(reset||Math.abs(lastDrawn-video.currentTime)>=1/rate()||index!==lastFrame){
     lastFrame=index;
-    draw(video,video.currentTime,compare&&!rendering?presets.Clean:clip().fx,reset);
+    draw(croppedSource(),video.currentTime,compare&&!rendering?presets.Clean:clip().fx,reset);
     lastDrawn=video.currentTime;
   }
 }
@@ -444,7 +445,7 @@ for(const scale of ['Fit','50%','100%','150%','200%']){
   b.onclick=()=>{
     $('fit').firstElementChild.textContent=scale;
     displayCanvas.classList.toggle('scaled',scale!=='Fit');
-    displayCanvas.style.width=scale==='Fit'?'':video.videoWidth*parseInt(scale)/100+'px';
+    displayCanvas.style.width=scale==='Fit'?'':sourceRect().w*parseInt(scale)/100+'px';
     const el=$('stage');el.scrollTo((el.scrollWidth-el.clientWidth)/2,(el.scrollHeight-el.clientHeight)/2);
   };
   $('scale-menu').append(b);
@@ -512,7 +513,7 @@ new ResizeObserver(()=>{drawRuler();paintTracks()}).observe($('scroll'));
 function refresh(){
   $('name').textContent=state.name;
   $('effects').inert=$('presets').inert=!clip();
-  for(const id of ['export','split','play','next','prev','duplicate','delete','reset'])$(id).disabled=!clip();
+  for(const id of ['export','split','play','next','prev','duplicate','delete','reset','cropTool','packetTool'])$(id).disabled=!clip();
   timeline();syncEffects();render(true);
 }
 function zoom(value){
@@ -675,7 +676,7 @@ async function load(file){
     if(compare){compare=false;pressed($('compare'),false);$('original').hidden=true}
     v.onseeked=()=>{if(v===video)render(true)};
     v.onerror=()=>{if(v!==video)return;pause();if(rendering)finishExport('Decode failed');else toast('Could not decode this part of the video.')};
-    resize(previewSize());$('scale-menu').firstChild.click();
+    syncCrop();$('scale-menu').firstChild.click();
     $('zoom').value=0;paintRange($('zoom'));historyButtons();refresh();previewTiles();
     buildStrip(revision);buildWave(revision);
   }catch(e){
@@ -754,11 +755,11 @@ $('export').onclick=()=>{
   const formats={};
   for(const type of types)if(MediaRecorder.isTypeSupported(type))formats[type.split(';')[0].slice(6)]??=type;
   if(!Object.keys(formats).length)return toast('No video encoder is available.');
-  const longest=Math.max(video.videoWidth,video.videoHeight);
+  const {w,h}=sourceRect(),longest=Math.max(w,h);
   const sizes=[...new Set([Math.min(longest,3840),1920,1280,854].filter(n=>n<=longest))];
   const options=sizes.map(n=>{
     const s=n/longest;
-    const label=[video.videoWidth,video.videoHeight].map(v=>Math.max(2,Math.round(v*s/2)*2)).join(' × ');
+    const label=[w,h].map(v=>Math.max(2,Math.round(v*s/2)*2)).join(' × ');
     return '<option value="'+s+'" '+(n===Math.min(longest,1920)?'selected':'')+'>'+label+'</option>';
   });
   dialog('Export video',`
@@ -838,4 +839,3 @@ document.onkeydown=e=>{
     else changeTool(false);
   }
 };
-refresh();load();

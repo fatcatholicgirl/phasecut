@@ -15,6 +15,7 @@
   <div id="menu" hidden>
     <button id="rename"><i data-i="Pencil"></i>Rename project</button>
     <button id="demo"><i data-i="RefreshCcw"></i>Load demo</button>
+    <button id="codecInfo"><i data-i="Film"></i>Codec licenses</button>
     <button id="shortcuts"><i data-i="Keyboard"></i>Keyboard shortcuts</button>
   </div>
   <div class="grow"></div>
@@ -64,6 +65,9 @@
       <button id="split" title="Split at playhead (S)" data-i="Scissors"></button>
       <button id="duplicate" title="Duplicate clip (⌘D)" data-i="Copy"></button>
       <button id="delete" title="Delete clip (Backspace)" data-i="Trash2"></button>
+      <span class="divider toolSep"></span>
+      <button id="cropTool" title="Crop and aspect ratio" aria-label="Crop and aspect ratio"><svg viewBox="0 0 24 24"><path d="M6 3v13q0 2 2 2h13M3 6h13q2 0 2 2v13"/></svg><span>Crop</span></button>
+      <button id="packetTool" title="Edit compressed P-frames" aria-label="P-frame datamosh"><svg viewBox="0 0 24 24"><path d="M3 4h13v4M3 4v12h5M7 8h14v12H7zM10 12h4m4 0h.1M10 16h1m3 0h4"/></svg><span>P-frame mosh</span></button>
       <div class="grow"></div>
       <button id="snap" data-i="Magnet" title="Snap to cuts and seconds" aria-pressed="true"></button>
       <span class="divider"></span>
@@ -97,5 +101,9 @@
 <script src="renderer.js"></script>
 <script src="rate.js"></script>
 <script src="app.js"></script>
+<script src="crop.js"></script>
+<script src="packet-plan.js"></script>
+<script src="packets.js"></script>
+<script>refresh();load();</script>
 </body>
 </html>
