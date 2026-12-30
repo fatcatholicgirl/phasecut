@@ -1,8 +1,8 @@
 // Small declarations for compiling the same Objective-C source on Linux.
 // mac/build.command uses the system headers and does not need this file.
-#import <objc/objc.h>
+// Editor subclasses NSObject. Its inherited isa word must be part of the layout.
+#import <objc/NSObject.h>
 #import <stddef.h>
-typedef unsigned long NSUInteger;
 typedef long WKNavigationActionPolicy;
 typedef struct { double x,y; } NSPoint;
 typedef struct { double width,height; } NSSize;
@@ -18,14 +18,6 @@ enum { WKAudiovisualMediaTypeNone=0, NSWindowStyleMaskTitled=1, NSWindowStyleMas
 @protocol NSApplicationDelegate @end
 @protocol WKNavigationDelegate @end
 @class WKOpenPanelParameters, NSNotification;
-__attribute__((objc_root_class))
-@interface NSObject
-+ (id)alloc;
-+ (instancetype)new;
-+ (Class)class;
-- (BOOL)isEqual:(id)value;
-- (BOOL)isKindOfClass:(Class)c;
-@end
 @interface NSString:NSObject @end
 @interface NSNumber:NSObject
 + (NSNumber*)numberWithBool:(BOOL)value;

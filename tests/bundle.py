@@ -1,9 +1,20 @@
-"""Check the universal executable and signed resources without a Mac SDK.
-This only verifies file integrity. It does not check Apple trust or notarization.
+"""Check the universal executable, Editor layout and signed resources without a Mac SDK.
+This does not check Apple trust or notarization.
 """
 from pathlib import Path
-import hashlib,struct,plistlib
-contents=Path("dist/Phasecut.app/Contents")
+import hashlib,struct,plistlib,sys
+
+def check_editor_layout(cpu, ivars):
+    # Editor is the only class defined in Phasecut. Its five object references
+    # must follow NSObject's 8-byte isa word, even when cross-compiling.
+    # The ABI uses 64-bit offset entries on Intel and 32-bit entries on arm64.
+    fmt = '<Q' if cpu == 0x01000007 else '<I'
+    offsets = sorted(value for value, in struct.iter_unpack(fmt, ivars))
+    assert offsets == [8, 16, 24, 32, 40], (
+        f'{hex(cpu)} invalid Editor offsets {offsets}, first 8 bytes reserved for NSObject')
+    print(hex(cpu), 'Editor offsets verified', offsets)
+
+contents=Path(sys.argv[1] if len(sys.argv)>1 else "dist/Phasecut.app")/"Contents"
 binary=(contents/"MacOS/Phasecut").read_bytes()
 info=(contents/"Info.plist").read_bytes()
 resources=(contents/"_CodeSignature/CodeResources").read_bytes()
@@ -26,8 +37,17 @@ for i in range(2):
     signature=None
     target=None
     dependencies=[]
+    ivars=b''
     for _ in range(commands):
         cmd,n=struct.unpack_from('<II',arch,pos)
+        if cmd==0x19:  # LC_SEGMENT_64
+            sections,=struct.unpack_from('<I',arch,pos+64)
+            for j in range(sections):
+                section=pos+72+80*j
+                name=arch[section:section+16].split(b'\0',1)[0]
+                if name==b'__objc_ivar':
+                    length,file_offset=struct.unpack_from('<QI',arch,section+40)
+                    ivars=arch[file_offset:file_offset+length]
         if cmd==0x32:  # LC_BUILD_VERSION
             platform,target=struct.unpack_from('<II',arch,pos+8)
             assert platform==1, "Not a macOS executable"
@@ -39,6 +59,7 @@ for i in range(2):
         if cmd==12:
             dependencies.append(arch[pos+24:pos+n].split(b'\0')[0].decode())
         pos+=n
+    check_editor_layout(cpu,ivars)
     assert target is not None, "No deployment target in the executable"
     version=f"{target>>16}.{(target>>8)&255}.{target&255}"
     assert version==minimum, f"macOS {version} in executable vs {minimum} in Info.plist"

@@ -1,4 +1,4 @@
-# Phasecut 1.2.1
+# Phasecut 1.2.2
 
 A local single-source video editor for macOS Monterey 12.6.5 or later on Intel and Apple silicon. It uses the Mac's WebKit, GPU and media codecs. The app and standalone HTML run without an account, network connection, server or plug-ins. No video leaves the computer.
 
@@ -48,7 +48,7 @@ Choose a style under **Datamosh** to change the selected layer. Use **Smear leng
 
 ## Build and test
 
-Both build paths read the deployment target from `LSMinimumSystemVersion` in `mac/Info.plist`. The bundle test checks that the executable targets macOS 12.6.5 on both architectures. The included 12-second demo is H.264 Main Profile with AAC audio.
+Both build paths read the deployment target from `LSMinimumSystemVersion` in `mac/Info.plist`. The bundle test checks that the executable targets macOS 12.6.5 on both architectures and that the editor's instance variables leave room for the inherited Objective-C class pointer. The included 12-second demo is H.264 Main Profile with AAC audio.
 
 - On macOS with Xcode Command Line Tools and Python 3, run `bash mac/build.command` in the repository. This compiles against the macOS SDK for both Intel and Apple silicon, signs locally and checks the bundle.
 - `python3 pack.py` builds the portable offline editor in `dist/Phasecut.html` using only the Python standard library. During development, serve `web/` over HTTP to load the individual files.
