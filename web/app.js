@@ -36,14 +36,16 @@ const smearStyles=[
   ['Bloom','Spread trails toward or away from the center','M9 9 4 4m0 4V4h4m7 5 5-5m-4 0h4v4m-5 7 5 5m0-4v4h-4m-7-5-5 5m4 0H4v-4'],
   ['Echo','Repeat offset copies of past frames','M3 5h8v14H3zM14 6h2v12h-2m5-11h2v10h-2']
 ];
-const smearDefaults={smear:'Classic',reach:128,angle:0,inward:false};
+const maxLayers=smearStyles.length;
+function newLayer(smear='Classic',amount=32,block=24,feedback=42){
+  return {smear,amount,block,feedback,reach:128,angle:smear==='Melt'?90:0,inward:false,enabled:true};
+}
 const presets={
-  Clean:{mosh:false,amount:50,block:24,feedback:42,crt:false,scan:35,rgb:4,noise:12,pixels:false,size:12},
-  Glitch:{mosh:true,amount:58,block:24,feedback:48,crt:true,scan:30,rgb:5,noise:12,pixels:false,size:12},
-  VHS:{mosh:true,amount:12,block:10,feedback:25,crt:true,scan:85,rgb:10,noise:43,pixels:false,size:10},
-  '8-Bit':{mosh:false,amount:35,block:20,feedback:36,crt:false,scan:25,rgb:3,noise:10,pixels:true,size:20}
+  Clean:{mosh:false,layers:[newLayer('Classic',50)],crt:false,scan:35,rgb:4,noise:12,pixels:false,size:12},
+  Glitch:{mosh:true,layers:[newLayer('Classic',58,24,48)],crt:true,scan:30,rgb:5,noise:12,pixels:false,size:12},
+  VHS:{mosh:true,layers:[newLayer('Classic',12,10,25)],crt:true,scan:85,rgb:10,noise:43,pixels:false,size:10},
+  '8-Bit':{mosh:false,layers:[newLayer('Classic',35,20,36)],crt:false,scan:25,rgb:3,noise:10,pixels:true,size:20}
 };
-for(const preset of Object.values(presets))Object.assign(preset,smearDefaults);
 const sections=[
   ['mosh','Datamosh','Mosh',[
     ['amount','Intensity',0,100,'%'],['reach','Smear length',1,384,'px'],['angle','Direction',0,359,'°'],
@@ -95,7 +97,7 @@ $('undo').onclick=()=>restore(historyBack,historyNext);
 $('redo').onclick=()=>restore(historyNext,historyBack);
 function applyPreset(name){
   if(!clip())return;
-  save();clip().fx=copy(presets[name]);syncEffects();changed();
+  save();clip().fx=copy(presets[name]);clip().activeLayer=0;syncEffects();changed();
 }
 function changed(){
   if(compare)toggleCompare();
@@ -107,26 +109,129 @@ function updatePreset(){
   for(const el of $('presets').children)
     pressed(el,!!clip() && JSON.stringify(clip().fx)===JSON.stringify(presets[el.dataset.key]));
 }
-function setSmear(patch){
+const currentLayer=()=>clip().fx.layers[clip().activeLayer];
+let addingLayer=false;
+function editStack(edit){
   if(!clip())return;
   save();
-  Object.assign(clip().fx,{mosh:true},patch);
+  edit(clip().fx.layers,clip().activeLayer);
   syncEffects();changed();
+}
+function editParam(key,id,value){
+  const fx=clip().fx;
+  fx[key]=true;
+  const target=key==='mosh'?currentLayer():fx;
+  if(key==='mosh')target.enabled=true;
+  target[id]=value;
+  syncEffects();changed();
+}
+function editBloom(inward){
+  if(!clip())return;
+  save();editParam('mosh','inward',inward);
+}
+function appendLayer(layers,smear){
+  // Start later passes gently so stacking all styles preserves some detail.
+  const initialStrength=Math.max(16,36-4*layers.length);
+  clip().fx.mosh=true;
+  clip().activeLayer=layers.push(newLayer(smear,initialStrength))-1;
+}
+function stackAll(){
+  if(!clip())return;
+  editStack(layers=>{
+    clip().fx.mosh=true;
+    for(const layer of layers)layer.enabled=true;
+    for(const [name] of smearStyles){
+      if(!layers.some(layer=>layer.smear===name))appendLayer(layers,name);
+    }
+  });
+}
+function chooseStyle(smear){
+  if(!clip())return;
+  if(addingLayer){
+    if(clip().fx.layers.length>=maxLayers)return;
+    editStack(layers=>appendLayer(layers,smear));
+  }else{
+    const layer=currentLayer();
+    if(layer.smear===smear&&clip().fx.mosh&&layer.enabled)return;
+    editStack(()=>{
+      clip().fx.mosh=layer.enabled=true;
+      if(layer.smear!==smear)layer.angle=smear==='Melt'?90:0;
+      layer.smear=smear;
+    });
+  }
+}
+function syncStack(fx,active,adding=false){
+  addingLayer=adding;
+  const list=$('layerList'),layers=fx.layers;
+  $('layerCount').textContent=layers.length+' / '+maxLayers;
+  const repeats=new Set(layers.map(l=>l.smear)).size!==layers.length;
+  $('stackAll').hidden=adding;
+  $('stackAll').disabled=repeats||(layers.length===maxLayers&&fx.mosh&&layers.every(layer=>layer.enabled));
+  $('stackAll').title=repeats?'Remove duplicate styles to fit all six':'Enable all layers and append the missing styles';
+  $('addLayer').disabled=layers.length>=maxLayers;
+  $('addLayer').innerHTML=adding?'Cancel':icon('Plus')+'Add layer';
+  $('addLayer').setAttribute('aria-pressed',adding);
+  $('smearLabel').textContent=adding?'Choose a style to add':'Layer '+(active+1)+' style';
+  $('mosh').classList.toggle('adding',adding);
+  for(const button of $('smears').children)
+    pressed(button,!adding&&button.dataset.smear===layers[active].smear);
+  // Keep the list stable while editing sliders and preserve keyboard focus.
+  while(list.children.length>layers.length)list.lastChild.remove();
+  layers.forEach((layer,index)=>{
+    let row=list.children[index];
+    if(!row){
+      row=document.createElement('div');row.className='layer';
+      row.innerHTML='<button class="pick"><span class="ordinal"></span><span class="layerName"></span><span class="level"></span></button><button class="bypass"></button><button class="up"></button><button class="down"></button><button class="remove"></button>';
+      list.append(row);
+    }
+    const [pick,bypass,up,down,remove]=row.children;
+    row.classList.toggle('selected',active===index);
+    row.classList.toggle('bypassed',!layer.enabled);
+    pick.children[0].textContent=index+1;
+    pick.children[1].textContent=layer.smear;
+    pick.children[2].textContent=layer.amount+'%';
+    const label=layer.smear+' layer '+(index+1);
+    pick.setAttribute('aria-label','Edit '+label);
+    pressed(pick,index===active);
+    setIcon(bypass,layer.enabled?'Eye':'EyeOff',(layer.enabled?'Bypass ':'Enable ')+label);
+    setIcon(up,'ChevronUp','Move '+label+' up');
+    setIcon(down,'ChevronDown','Move '+label+' down');
+    setIcon(remove,'Trash2','Remove '+label);
+    up.disabled=index===0;down.disabled=index===layers.length-1;
+    remove.disabled=layers.length===1;
+    pick.onclick=()=>{clip().activeLayer=index;syncEffects()};
+    bypass.onclick=()=>editStack(()=>{
+      layer.enabled=!layer.enabled;
+      if(layer.enabled)fx.mosh=true;
+    });
+    const move=to=>editStack(stack=>{
+      stack.splice(to,0,stack.splice(index,1)[0]);
+      clip().activeLayer=to;
+    });
+    up.onclick=()=>move(index-1);down.onclick=()=>move(index+1);
+    remove.onclick=()=>editStack((stack,selected)=>{
+      stack.splice(index,1);
+      clip().activeLayer=Math.min(stack.length-1,selected-Number(index<selected));
+    });
+  });
 }
 function buildSmears(box){
   const picker=document.createElement('div');
-  picker.innerHTML='<div class="field" id="smearLabel">Smear style</div><div id="smears" role="group" aria-labelledby="smearLabel"></div>';
+  picker.innerHTML=`<div class="field stackHeader"><span>Smear stack <small id="layerCount"></small></span>
+    <div class="group"><button id="stackAll">Stack all</button><button id="addLayer" aria-controls="smears"></button></div></div>
+    <div id="layerList" role="group" aria-label="Smear layers, applied from top to bottom"></div>
+    <div class="field" id="smearLabel"></div><div id="smears" role="group" aria-labelledby="smearLabel"></div>`;
   box.append(picker);
+  $('stackAll').onclick=stackAll;
+  $('addLayer').onclick=()=>{
+    syncStack(clip().fx,clip().activeLayer,!addingLayer);
+    if(addingLayer)$('smears').scrollIntoView({block:'nearest'});
+  };
   for(const [key,hint,path] of smearStyles){
     const button=document.createElement('button');
     button.title=hint;button.dataset.smear=key;
     button.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+path+'"/></svg>'+key;
-    button.onclick=()=>{
-      if(!clip()||clip().fx.smear===key&&clip().fx.mosh)return;
-      const patch={smear:key};
-      if(clip().fx.smear!==key)patch.angle=key==='Melt'?90:0;
-      setSmear(patch);
-    };
+    button.onclick=()=>chooseStyle(key);
     $('smears').append(button);
   }
 }
@@ -161,24 +266,22 @@ function buildEffects(){
         const bloom=document.createElement('div');bloom.className='field';bloom.id='bloomDirection';
         bloom.innerHTML='Direction<div role="group" aria-label="Bloom direction"><button id="outward">Outward</button><button id="inward">Inward</button></div>';
         box.append(bloom);
-        $('outward').onclick=()=>setSmear({inward:false});
-        $('inward').onclick=()=>setSmear({inward:true});
+        $('outward').onclick=()=>editBloom(false);
+        $('inward').onclick=()=>editBloom(true);
       }
       const slider=$(id),number=$(id+'Num');
       let before;
       slider.oninput=()=>{
         if(!clip())return;
         before??=snapshot();
-        clip().fx[key]=true;clip().fx[id]=+slider.value;
-        syncEffects();changed();
+        editParam(key,id,+slider.value);
       };
       slider.onchange=()=>{if(before)save(before);before=null};
       number.onfocus=()=>number.select();
       number.onchange=()=>{
         if(!clip())return;
-        save();clip().fx[key]=true;
-        if(number.value!=='')clip().fx[id]=clamp(Math.round(+number.value),min,max);
-        syncEffects();changed();
+        if(number.value==='')return syncEffects();
+        save();editParam(key,id,clamp(Math.round(+number.value),min,max));
       };
       number.onkeydown=e=>{if(e.key==='Enter')number.blur()};
     }
@@ -187,17 +290,18 @@ function buildEffects(){
 function syncEffects(){
   updatePreset();
   const fx=clip()?.fx||presets.Clean;
-  for(const button of $('smears').children)pressed(button,button.dataset.smear===fx.smear);
-  $('reach').parentNode.hidden=fx.smear==='Classic';
-  $('angle').parentNode.hidden=!['Streak','Melt','Echo'].includes(fx.smear);
-  $('compass').style.transform='rotate('+fx.angle+'deg)';
-  $('bloomDirection').hidden=fx.smear!=='Bloom';
-  pressed($('inward'),fx.inward);pressed($('outward'),!fx.inward);
+  const active=clip()?.activeLayer??0,layer=fx.layers[active];
+  syncStack(fx,active);
+  $('reach').parentNode.hidden=layer.smear==='Classic';
+  $('angle').parentNode.hidden=!['Streak','Melt','Echo'].includes(layer.smear);
+  $('compass').style.transform='rotate('+layer.angle+'deg)';
+  $('bloomDirection').hidden=layer.smear!=='Bloom';
+  pressed($('inward'),layer.inward);pressed($('outward'),!layer.inward);
   for(const [key,,,params] of sections){
     $(key).classList.toggle('off',!fx[key]);
     $(key).querySelector('.switch').setAttribute('aria-checked',fx[key]);
     for(const [id] of params){
-      $(id).value=$(id+'Num').value=fx[id];paintRange($(id));
+      $(id).value=$(id+'Num').value=(key==='mosh'?layer:fx)[id];paintRange($(id));
     }
   }
 }
@@ -499,7 +603,7 @@ function previewTiles(){
   a.drawImage(video,(224-w)*.57,(164-h)*.34,w,h);
   for(const el of $('presets').children){
     const fx=copy(presets[el.dataset.key]);
-    if(el.dataset.key==='Glitch')Object.assign(fx,{amount:99,block:62,rgb:20});
+    if(el.dataset.key==='Glitch'){Object.assign(fx.layers[0],{amount:99,block:62});fx.rgb=20}
     if(el.dataset.key==='VHS')Object.assign(fx,{rgb:17,noise:70});
     if(fx.pixels)fx.size=66;
     softwareRenderer(el.firstChild)(still,3.23,fx,true);
@@ -566,7 +670,7 @@ async function load(file){
     sourceDuration=v.duration;
     peaks=null;thumbnails=[];revision++;
     state={name:fileName.replace(/\.[^.]+$/,'')||'Untitled',audio:true,visible:true,
-      clips:[{start:0,end:sourceDuration,fx:copy(file?presets.Clean:presets.Glitch)}]};
+      clips:[{start:0,end:sourceDuration,activeLayer:0,fx:copy(file?presets.Clean:presets.Glitch)}]};
     selected=0;time=file?0:3.25;historyBack=[];historyNext=[];dirty=false;
     if(compare){compare=false;pressed($('compare'),false);$('original').hidden=true}
     v.onseeked=()=>{if(v===video)render(true)};
@@ -728,6 +832,7 @@ document.onkeydown=e=>{
   if(key==='home'||key==='end'){e.preventDefault();pause();seek(key==='home'?0:total())}
   if(key==='v'||key==='c')changeTool(key==='c');
   if(key==='escape'){
+    if(addingLayer){syncEffects();return}
     $('menu').hidden=$('scale-menu').hidden=true;
     if($('viewer').classList.contains('expanded'))$('full').click();
     else changeTool(false);

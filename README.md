@@ -1,4 +1,4 @@
-# Phasecut 1.1
+# Phasecut 1.2
 
 A local single-source video editor for macOS 13 or later. It uses the Mac's WebKit, GPU and media codecs. The app and standalone HTML run without an account, network connection, server or plug-ins. No video leaves the computer.
 
@@ -18,9 +18,18 @@ Unzip the Mac download, move Phasecut to Applications and open it. The cross-bui
 - **CRT Texture** combines adjustable scanlines, horizontal RGB separation and animated grain.
 - **Pixelation** quantizes sampling to an adjustable square grid. The pixel controls use a 1280-pixel reference width. The 2D software fallback uses simpler feedback and a coarser motion estimate for Flow.
 
+## Stacking smear styles
+
+Select a timeline section and open **Datamosh**. Click **Stack all** to enable every style. This preserves the existing order and settings and appends any missing styles at progressively lower intensities. Undo with **⌘Z**.
+
+- Click **Add layer**, then choose a style to append it. Each section can have up to six layers, including repeats. Repeating a style leaves too few slots for **Stack all**.
+- Layers run from top to bottom. Each receives the image from the previous layer and maintains its own feedback. Use the arrows to change the order, the eye to bypass one layer and the trash icon to remove it. Use the Datamosh switch to bypass the full stack.
+- Select a row to edit its controls or replace its style. The four main presets replace the entire effect setup on the selected section. Splitting copies the stack so you can adjust the two sections independently.
+- Pixelation and CRT run once after the smear stack. More layers require more processing. If playback skips frames, try fewer layers or a smaller export resolution.
+
 ## Smear styles
 
-Choose a section in the timeline, then pick a **Smear style** under **Datamosh**. This enables Datamosh while preserving the section's CRT and pixel settings. Use **Smear length** to control the distance and **Feedback** to keep older frames visible for longer. When editing an angle, 0° points right and 90° points down. Press Space to judge motion and feedback.
+Choose a style under **Datamosh** to change the selected layer. Use **Smear length** to control the distance and **Feedback** to keep older frames visible for longer. When editing an angle, 0° points right and 90° points down. Press Space to judge motion and feedback.
 
 | Style | What to try |
 | --- | --- |

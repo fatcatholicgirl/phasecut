@@ -167,6 +167,10 @@ void main(){
   color=vec4(rgb,1.);
 }`;
 
+function activeSmears(fx){
+  return fx.mosh?fx.layers.filter(layer=>layer.enabled&&layer.amount>0):[];
+}
+
 function gpuRenderer(canvas,gl) {
   const compile = (type,code)=>{
     const s=gl.createShader(type);
@@ -194,30 +198,39 @@ function gpuRenderer(canvas,gl) {
     for(const key of [gl.TEXTURE_MAG_FILTER,gl.TEXTURE_MIN_FILTER]) gl.texParameteri(gl.TEXTURE_2D,key,gl.LINEAR);
     return tex;
   }
-  let src=texture(),last=texture(),out=texture(),history=texture(),vectors=texture();
+  let src=texture(),last=texture(),spare=texture();
+  const vectors=texture(),history=[];
+  const styles={Classic:0,Flow:1,Streak:2,Melt:3,Bloom:4,Echo:5};
   function allocate(tex,w,h){
     gl.bindTexture(gl.TEXTURE_2D,tex);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
   }
-  let width=0,height=0,block=0,prior=-1;
+  let width=0,height=0,minBlock=0,prior=-1;
   return (video,t,fx,reset)=>{
     const w=canvas.width,h=canvas.height;
-    const b=Math.max(3,Math.round(fx.block*w/1280));
-    const cols=Math.ceil(w/b),rows=Math.ceil(h/b);
-    if(w!==width || h!==height || b!==block){
-      [out,history,last].forEach(tex=>allocate(tex,w,h));
-      allocate(vectors,cols,rows);
-      width=w;height=h;block=b;reset=true;
+    const layers=activeSmears(fx);
+    const blocks=layers.map(layer=>Math.max(3,Math.round(layer.block*w/1280)));
+    // Reserve one history texture per active pass. Recycle the previous input
+    // as the next output once the motion search has finished reading it.
+    while(history.length>layers.length)gl.deleteTexture(history.pop().tex);
+    if(w!==width || h!==height){
+      for(const tex of [spare,last,...history.map(slot=>slot.tex)])allocate(tex,w,h);
+      width=w;height=h;minBlock=0;reset=true;
+    }
+    while(history.length<layers.length){
+      const tex=texture();
+      allocate(tex,w,h);history.push({tex});
+    }
+    // Every search writes into the upper-left portion of one vector texture.
+    const smallest=Math.min(...blocks);
+    if(layers.length&&(!minBlock||smallest<minBlock)){
+      minBlock=smallest;
+      allocate(vectors,Math.ceil(w/minBlock),Math.ceil(h/minBlock));
     }
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D,src);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,video);
-    const temporal=Number(!reset && t>prior && t-prior<.4 && prior>=0 && fx.mosh && (fx.feedback>0||fx.smear==='Flow'));
-    const angle=fx.angle*Math.PI/180;
-    const values={time:t,strength:fx.mosh?fx.amount/100:0,block,feedback:fx.feedback/100,temporal,
-      styleId:({Classic:0,Flow:1,Streak:2,Melt:3,Bloom:4,Echo:5})[fx.smear],
-      axisX:fx.smear==='Bloom'?(fx.inward?-1:1):Math.cos(angle),axisY:Math.sin(angle),
-      frameStep:Math.max(.25,Math.min(4,(t-prior)*24)),reach:fx.reach*w/1280,
+    const values={time:t,frameStep:Math.max(.25,Math.min(4,(t-prior)*24)),
       split:fx.crt?fx.rgb*w/1280:0,lines:fx.crt?fx.scan/100:0,noiseAmount:fx.crt?fx.noise/100:0,
       pixel:fx.pixels?Math.max(1,Math.round(fx.size*w/1280)):1};
     function pass({p,loc},target,inputs,pw=w,ph=h){
@@ -232,10 +245,27 @@ function gpuRenderer(canvas,gl) {
       });
       gl.drawArrays(gl.TRIANGLES,0,3);
     }
-    if(temporal)pass(search,vectors,{frame:src,last},cols,rows);
-    pass(mix,out,{frame:src,history,vectors});
-    pass(finish,null,{frame:out});
-    [src,last]=[last,src];[out,history]=[history,out];prior=t;
+    let frame=src,previous=last;
+    let continuous=!reset&&t>prior&&t-prior<.4&&prior>=0;
+    for(const [i,layer] of layers.entries()){
+      const slot=history[i],block=blocks[i],angle=layer.angle*Math.PI/180;
+      // A cut may keep the same stack. Changing the chain invalidates the
+      // history of the changed pass and every pass downstream of it.
+      continuous=continuous&&slot.style===layer.smear&&slot.block===block;
+      const temporal=Number(continuous&&(layer.feedback>0||layer.smear==='Flow'));
+      Object.assign(values,{block,temporal,strength:layer.amount/100,feedback:layer.feedback/100,
+        styleId:styles[layer.smear],reach:layer.reach*w/1280,
+        axisX:layer.smear==='Bloom'?(layer.inward?-1:1):Math.cos(angle),axisY:Math.sin(angle)});
+      if(temporal)pass(search,vectors,{frame,last:previous},Math.ceil(w/block),Math.ceil(h/block));
+      pass(mix,spare,{frame,history:slot.tex,vectors});
+      previous=slot.tex;
+      frame=slot.tex=spare;
+      spare=previous;
+      slot.style=layer.smear;slot.block=block;
+    }
+    // Pixelation and CRT are finishing effects, applied exactly once.
+    pass(finish,null,{frame});
+    [src,last]=[last,src];prior=t;
   };
 }
 
@@ -289,6 +319,7 @@ function canvasSmears(c,old){
     c.save();
     if(flow){
       const sample=motionAt(video,w,h,!delta||previousStyle!=='Flow');
+      const sw=video.videoWidth||video.width,sh=video.videoHeight||video.height;
       const grid=Math.max(b,Math.ceil(w/65),Math.ceil(h/65));
       for(let top=0;top<h;top+=grid)for(let left=0;left<w;left+=grid){
         const [dx,dy]=sample(left+grid/2,top+grid/2);
@@ -296,8 +327,8 @@ function canvasSmears(c,old){
         const u=reach*(speed?dx/(speed+1):-(random()*.15+.05));
         const v=reach*(speed?dy/(speed+1):.06*Math.sin(top/grid*.35));
         c.globalAlpha=mix*(speed ? .48 : .32);
-        c.drawImage(video,(left+u*.4)*video.videoWidth/w,(top+v*.4)*video.videoHeight/h,
-          grid*video.videoWidth/w,grid*video.videoHeight/h,left,top,grid,grid);
+        c.drawImage(video,(left+u*.4)*sw/w,(top+v*.4)*sh/h,
+          grid*sw/w,grid*sh/h,left,top,grid,grid);
         if(feedback){
           c.globalAlpha=feedback;
           c.drawImage(old,left+u*.105*step,top+v*.105*step,grid,grid,left,top,grid,grid);
@@ -355,8 +386,7 @@ function canvasSmears(c,old){
 // Low-cost software renderer for machines without WebGL2 and preset tiles.
 function softwareRenderer(canvas){
   const ctx=canvas.getContext('2d'), layer=document.createElement('canvas'), c=layer.getContext('2d');
-  const old=document.createElement('canvas'), tmp=document.createElement('canvas'), a=tmp.getContext('2d');
-  const smear=canvasSmears(c,old);
+  const tmp=document.createElement('canvas'),a=tmp.getContext('2d'),history=[];
   const grain=document.createElement('canvas');grain.width=grain.height=128;
   const g=grain.getContext('2d'),data=g.createImageData(128,128);
   for(let i=0;i<data.data.length;i+=4){
@@ -367,35 +397,49 @@ function softwareRenderer(canvas){
   return (video,t,fx,reset)=>{
     const w=canvas.width,h=canvas.height;
     if(layer.width!==w||layer.height!==h){
-      old.width=layer.width=tmp.width=w;old.height=layer.height=tmp.height=h;reset=true;
+      layer.width=tmp.width=w;layer.height=tmp.height=h;
+      history.length=0;reset=true;
     }
     let seed=Math.floor(t*6)+21;
     const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
     const scale=w/1280;
     c.drawImage(video,0,0,w,h);
-    const delta=!reset&&prior>=0&&t>prior&&t-prior<.4?t-prior:0;
-    if(fx.mosh&&fx.smear!=='Classic'){
-      if(fx.amount>0)smear(video,fx,t,delta,Math.max(2,Math.round(fx.block*scale)),random);
-    }else if(fx.mosh){
-      const k=fx.amount/100,b=Math.max(2,Math.round(fx.block*scale));
-      for(let y=0;y<h;y+=b){
-        if(random()<k*.38){
-          const l=random()*w*.75,d=(random()-.5)*w*k*.4;
-          c.drawImage(layer,l,y,w*.38,b,l+d,y,w*.38,b);
-        }
-        if(random()<k*.5){
-          const x=random()*w, dx=(random()-.5)*w*.42;
-          c.drawImage(layer,x,y,w*.8,b*.22,x+dx,y,w*.8,b*.22);
-        }
-        if(delta && random()<k*.75){
-          c.globalAlpha=fx.feedback/100;
-          const x=random()*w*.9;
-          c.drawImage(old,x,y,w*.3,b,x+(random()-.5)*b,y,w*.3,b);
-          c.globalAlpha=1;
+    let delta=!reset&&prior>=0&&t>prior&&t-prior<.4?t-prior:0;
+    const layers=activeSmears(fx);
+    history.length=layers.length;
+    for(const [index,effect] of layers.entries()){
+      if(!history[index]){
+        const old=document.createElement('canvas');old.width=w;old.height=h;
+        history[index]={old,smear:canvasSmears(c,old)};
+      }
+      const slot=history[index],old=slot.old;
+      if(slot.style!==effect.smear||slot.block!==effect.block)delta=0;
+      slot.style=effect.smear;slot.block=effect.block;
+      if(effect.smear!=='Classic'){
+        // Snapshot the last pass before drawing back into the same surface.
+        if(index)a.drawImage(layer,0,0);
+        slot.smear(index?tmp:video,effect,t,delta,Math.max(2,Math.round(effect.block*scale)),random);
+      }else{
+        const k=effect.amount/100,b=Math.max(2,Math.round(effect.block*scale));
+        for(let y=0;y<h;y+=b){
+          if(random()<k*.38){
+            const l=random()*w*.75,d=(random()-.5)*w*k*.4;
+            c.drawImage(layer,l,y,w*.38,b,l+d,y,w*.38,b);
+          }
+          if(random()<k*.5){
+            const x=random()*w, dx=(random()-.5)*w*.42;
+            c.drawImage(layer,x,y,w*.8,b*.22,x+dx,y,w*.8,b*.22);
+          }
+          if(delta && random()<k*.75){
+            c.globalAlpha=effect.feedback/100;
+            const x=random()*w*.9;
+            c.drawImage(old,x,y,w*.3,b,x+(random()-.5)*b,y,w*.3,b);
+            c.globalAlpha=1;
+          }
         }
       }
+      old.getContext('2d').drawImage(layer,0,0);
     }
-    old.getContext('2d').drawImage(layer,0,0);
     prior=t;
     if(fx.pixels){
       const p=Math.max(1,fx.size*scale),pw=Math.ceil(w/p),ph=Math.ceil(h/p);
