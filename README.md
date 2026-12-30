@@ -8,6 +8,10 @@ Phasecut is a local video editor for short clips. It applies live datamosh, CRT 
 
 The Mac app and the portable HTML file run without an account, server or network connection. Video stays on the computer.
 
+## Download
+
+Release builds are on the [GitHub Releases](https://github.com/fatcatholicgirl/phasecut/releases) page: the universal Mac app zip, the portable HTML editor, and the GPL corresponding source. The same files are also committed under `dist/` in this repository.
+
 ## Features
 
 - Single-source timeline: import, trim, split, duplicate and delete
@@ -23,7 +27,7 @@ The usage manual is in [docs/USAGE.md](docs/USAGE.md).
 
 The repository already contains the built editor:
 
-- Mac app: [`dist/Phasecut.app`](dist/Phasecut.app). Copy it to Applications and open it. The build is ad hoc signed and not notarized. If macOS blocks it, use the portable file.
+- Mac app: [`dist/Phasecut.app`](dist/Phasecut.app). Copy it to Applications and open it. The build is ad hoc signed and not notarized. The first time, right-click the app and choose Open, or use System Settings > Privacy & Security > Open Anyway. If macOS still blocks it, use the portable file.
 - Portable editor: [`dist/Phasecut.html`](dist/Phasecut.html). Open it in a current Safari or Chrome window.
 
 Requirements: macOS 12.6.5 or later, on Intel or Apple silicon. The portable HTML also opens in current desktop browsers; codec support depends on the browser.
